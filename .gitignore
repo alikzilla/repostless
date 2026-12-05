@@ -1,0 +1,9 @@
+node_modules/
+data/
+.superpowers/brainstorm/
+.superpowers/sdd/
+scraper/.venv/
+scraper/out/
+__pycache__/
+.pytest_cache/
+.DS_Store
