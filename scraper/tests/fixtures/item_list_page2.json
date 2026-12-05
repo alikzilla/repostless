@@ -1,0 +1,75 @@
+{
+ "statusCode": 0,
+ "hasMore": false,
+ "itemList": [
+  {
+   "id": "p1",
+   "desc": "фото",
+   "createTime": 90,
+   "author": {
+    "uniqueId": "auth1",
+    "nickname": "Автор",
+    "avatarThumb": "https://a/1.jpg"
+   },
+   "music": {
+    "title": "звук",
+    "playUrl": "https://m/2.mp3"
+   },
+   "imagePost": {
+    "images": [
+     {
+      "imageURL": {
+       "urlList": [
+        "https://i/1a.jpg",
+        "https://i/1b.jpg"
+       ]
+      }
+     },
+     {
+      "imageURL": {
+       "urlList": [
+        "https://i/2a.jpg"
+       ]
+      }
+     }
+    ],
+    "cover": {
+     "imageURL": {
+      "urlList": [
+       "https://c/p1.jpg"
+      ]
+     }
+    }
+   },
+   "statsV2": {
+    "diggCount": "7",
+    "commentCount": "1",
+    "collectCount": "0",
+    "shareCount": "2"
+   }
+  },
+  {
+   "id": "v2",
+   "desc": "ещё видео",
+   "createTime": 80,
+   "author": {
+    "uniqueId": "auth1",
+    "nickname": "Автор",
+    "avatarThumb": "https://a/1.jpg"
+   },
+   "music": {
+    "title": "трек 2",
+    "playUrl": "https://m/3.mp3"
+   },
+   "video": {
+    "cover": "https://c/v2.jpg"
+   },
+   "stats": {
+    "diggCount": 3,
+    "commentCount": 0,
+    "collectCount": 0,
+    "shareCount": 0
+   }
+  }
+ ]
+}
