@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { GAME_TITLE } from '@rg/shared';
 import './index.css';
-import { RepostIcon } from './ui/kit';
+import { LogoMark } from './ui/kit';
 
 const Host = lazy(() => import('./routes/Host'));
 const Board = lazy(() => import('./routes/Board'));
@@ -14,10 +14,8 @@ function Home() {
   return (
     <div className="grid h-full place-items-center p-8">
       <div className="max-w-md space-y-6 text-center">
-        <span className="mx-auto grid size-16 place-items-center rounded-2xl bg-brand">
-          <RepostIcon size={34} />
-        </span>
-        <h1 className="text-5xl font-black">{GAME_TITLE}</h1>
+        <LogoMark size={88} className="mx-auto text-brand" />
+        <h1 className="font-display text-5xl font-extrabold tracking-tight">{GAME_TITLE}</h1>
         <p className="text-dim">На экране крутится репост или лайк одного из вас. Угадайте с телефонов, чей он.</p>
         <div className="flex flex-col gap-3">
           <Link to="/host" className="rounded-2xl bg-brand py-4 text-lg font-bold">

@@ -1,7 +1,11 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/onest';
+@import '@fontsource-variable/unbounded';
 
 @theme {
-  --font-sans: 'TikTok Sans', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  /* Onest для текста, Unbounded для заголовков и цифр (оба OFL, с кириллицей). */
+  --font-sans: 'Onest Variable', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Unbounded Variable', 'Onest Variable', sans-serif;
   /* Акценты ленты: малиновый и бирюзовый, как в коротких видео. */
   --color-brand: #fe2c55;
   --color-brand-2: #25f4ee;

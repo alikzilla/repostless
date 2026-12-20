@@ -24,7 +24,7 @@ export function Podium({ players }: { players: PublicPlayer[] }) {
   useEffect(() => sfx.podium(), []);
   return (
     <div className="flex h-full flex-col items-center justify-center gap-10 p-10">
-      <h1 className="text-6xl font-black">Итоги</h1>
+      <h1 className="text-6xl font-display font-extrabold">Итоги</h1>
       <div className="flex items-end gap-6">
         {order.map((p, i) => (
           <div key={p.id} className="pop-in flex w-56 flex-col items-center gap-3" style={{ animationDelay: `${i * 150}ms` }}>
@@ -33,7 +33,7 @@ export function Podium({ players }: { players: PublicPlayer[] }) {
               <div className="text-2xl font-bold">{p.name}</div>
               <div className="text-xl tabular-nums text-dim">{p.score}</div>
             </div>
-            <div className={`grid w-full place-items-center rounded-t-2xl text-6xl font-black ${STEP[p.place as 1 | 2 | 3]}`}>
+            <div className={`grid w-full place-items-center rounded-t-2xl text-6xl font-display font-extrabold ${STEP[p.place as 1 | 2 | 3]}`}>
               {p.place}
             </div>
           </div>

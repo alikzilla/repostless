@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { GAME_TITLE, KIND_QUESTION, KIND_VERB, plural, POSTS, type BoardView, type PublicPlayer } from '@rg/shared';
+import { KIND_QUESTION, KIND_VERB, plural, POSTS, type BoardView, type PublicPlayer } from '@rg/shared';
 import { Feed, FeedSlide } from '../board/Feed';
 import { Podium } from '../board/Podium';
 import { ScrapeBadge } from '../board/ScrapeBadge';
 import { call, socket, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
-import { Avatar, ConnectionBanner, KindIcon, QrCode, usePublicUrl } from '../ui/kit';
+import { Avatar, ConnectionBanner, KindIcon, Logo, QrCode, usePublicUrl } from '../ui/kit';
 import { sfx, unlockAudio } from '../ui/sounds';
 
 export default function Board() {
@@ -60,8 +60,8 @@ function Lobby({ view }: { view: BoardView }) {
   return (
     <div className="grid h-full grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-12 p-14">
       <div className="flex flex-col justify-center gap-8">
-        <h1 className="text-7xl font-black tracking-tight">
-          {GAME_TITLE.split(' ')[0]} <span className="text-brand">{GAME_TITLE.split(' ').slice(1).join(' ')}</span>
+        <h1>
+          <Logo size={50} />
         </h1>
         <p className="max-w-md text-xl text-dim">
           Наведите камеру на код, введите имя и свой TikTok-ник. Репосты и лайки подтянутся сами, пока все собираются.
@@ -72,7 +72,7 @@ function Lobby({ view }: { view: BoardView }) {
           </div>
           <div className="space-y-2">
             <div className="text-sm uppercase tracking-widest text-dim">Код комнаты</div>
-            <div className="font-mono text-6xl font-black tracking-[0.2em]">{view.code}</div>
+            <div className="text-6xl font-display font-extrabold tracking-[0.2em]">{view.code}</div>
             <div className="text-sm text-dim">{joinUrl.replace(/^https?:\/\//, '')}</div>
           </div>
         </div>
@@ -92,11 +92,12 @@ function Lobby({ view }: { view: BoardView }) {
             {view.players.map((p) => (
               <div key={p.id} className="float-up flex items-center gap-4 rounded-2xl bg-panel p-4">
                 <Avatar name={p.name} size={56} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-xl font-bold">{p.name}</div>
-                  <div className="truncate text-sm text-dim">@{p.nick}</div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="truncate text-xl font-bold">
+                    {p.name} <span className="text-sm font-normal text-dim">@{p.nick}</span>
+                  </div>
+                  <ScrapeBadge info={p.scrape} />
                 </div>
-                <ScrapeBadge info={p.scrape} />
               </div>
             ))}
           </div>
@@ -188,7 +189,7 @@ function TimerRing({ round }: { round: NonNullable<BoardView['round']> }) {
           strokeDashoffset={c * (1 - frac)}
         />
       </svg>
-      <div className="absolute inset-0 grid place-items-center text-5xl font-black tabular-nums">
+      <div className="absolute inset-0 grid place-items-center text-5xl font-display font-extrabold tabular-nums">
         {round.pausedRemaining !== null ? '⏸' : round.voteOpen ? secs : '…'}
       </div>
     </div>
@@ -226,7 +227,7 @@ function LeftPanel({ view, byId }: { view: BoardView; byId: Map<string, PublicPl
               <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-widest text-brand">
                 <KindIcon kind={round.post.kind} size={16} /> {KIND_VERB[round.post.kind ?? 'repost']}
               </div>
-              <div className="text-4xl font-black">{byId.get(reveal.ownerId)?.name}</div>
+              <div className="text-4xl font-display font-extrabold">{byId.get(reveal.ownerId)?.name}</div>
             </div>
           </div>
           <div className="text-xl">

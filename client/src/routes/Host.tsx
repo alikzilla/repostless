@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { GAME_TITLE, PER_PLAYER_RANGE, plural, POSTS, SOURCE_LABEL, TIMER_RANGE, type HostAction, type HostView, type SourceMode } from '@rg/shared';
+import { PER_PLAYER_RANGE, plural, POSTS, SOURCE_LABEL, TIMER_RANGE, type HostAction, type HostView, type SourceMode } from '@rg/shared';
 import { ScrapeBadge } from '../board/ScrapeBadge';
 import { call, store, useAttach, useConnected, useServerNow, useView } from '../net/socket';
-import { Avatar, ConnectionBanner, QrCode, usePublicUrl } from '../ui/kit';
+import { Avatar, ConnectionBanner, Logo, QrCode, usePublicUrl } from '../ui/kit';
 
 interface HostSession {
   code: string;
@@ -87,7 +87,7 @@ export default function Host() {
       <ConnectionBanner connected={connected} />
       <header className="flex items-center justify-between border-b border-line px-8 py-4">
         <div className="flex items-center gap-4">
-          <span className="text-2xl font-black">{GAME_TITLE}</span>
+          <Logo size={22} />
           <span className="rounded-lg bg-white/10 px-3 py-1 font-mono text-lg font-bold tracking-widest">{view.code}</span>
           {view.gameNo > 1 && <span className="text-dim">партия {view.gameNo}</span>}
         </div>
@@ -117,7 +117,7 @@ export default function Host() {
         {(view.phase === 'round' || view.phase === 'reveal') && <GameControls view={view} act={act} />}
         {view.phase === 'podium' && (
           <div className="space-y-6 text-center">
-            <h2 className="text-4xl font-black">Партия окончена</h2>
+            <h2 className="text-4xl font-display font-extrabold">Партия окончена</h2>
             <p className="text-dim">Подиум на доске. Игроки остаются в комнате: можно сразу играть дальше, уже с другими постами.</p>
             <Standings view={view} />
             <div className="flex flex-wrap justify-center gap-3">
@@ -247,7 +247,7 @@ function LobbyControls({ view, act }: { view: HostView; act: (a: HostAction) => 
           type="button"
           disabled={!view.canStart}
           onClick={() => act({ type: 'start' })}
-          className="w-full rounded-2xl bg-brand py-4 text-xl font-black disabled:cursor-not-allowed disabled:opacity-40"
+          className="w-full rounded-2xl bg-brand py-4 text-xl font-display font-extrabold disabled:cursor-not-allowed disabled:opacity-40"
         >
           Начать
         </button>
@@ -270,7 +270,7 @@ function GameControls({ view, act }: { view: HostView; act: (a: HostAction) => v
           <div className="text-sm uppercase tracking-widest text-dim">
             Раунд {round.index + 1} из {round.total} · {round.post.type === 'photo' ? 'карусель' : 'видео'}
           </div>
-          <div className="mt-2 text-3xl font-black">
+          <div className="mt-2 text-3xl font-display font-extrabold">
             {revealed
               ? `Раскрыто: ${view.players.find((p) => p.id === round.reveal?.ownerId)?.name ?? '?'}`
               : round.pausedRemaining !== null

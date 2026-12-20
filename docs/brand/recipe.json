@@ -1,0 +1,64 @@
+{
+ "name": "Чей репост?",
+ "title": "Вопрос-репост",
+ "idea": "Знак вопроса, у которого крючок — стрелка репоста.",
+ "grid": 48,
+ "mark": [
+  {
+   "shape": "arc",
+   "cx": 24,
+   "cy": 17,
+   "r": 13,
+   "width": 7,
+   "start": 165,
+   "end": 450
+  },
+  {
+   "shape": "rect",
+   "x": 20.5,
+   "y": 23,
+   "w": 7,
+   "h": 9
+  },
+  {
+   "shape": "circle",
+   "cx": 24,
+   "cy": 41,
+   "r": 4.5
+  },
+  {
+   "shape": "polygon",
+   "points": [
+    [
+     7.5,
+     21
+    ],
+    [
+     19.5,
+     18
+    ],
+    [
+     15.5,
+     29
+    ]
+   ]
+  }
+ ],
+ "wordmark": {
+  "text": "Чей репост?",
+  "font": "Unbounded",
+  "weight": 800,
+  "tracking": -10
+ },
+ "lockup": {
+  "mark_scale": 1.6,
+  "gap": 0.6
+ },
+ "palette": {
+  "ink": "#1a1a1a",
+  "paper": "#f4efe6",
+  "accent": "#ff4d2e",
+  "neutral": "#8a8378",
+  "tint": "#e6ded0"
+ }
+}

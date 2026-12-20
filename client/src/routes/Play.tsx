@@ -3,10 +3,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { GAME_TITLE, KIND_QUESTION, KIND_VERB, KIND_YOURS, type PlayerView } from '@rg/shared';
+import { KIND_QUESTION, KIND_VERB, KIND_YOURS, type PlayerView } from '@rg/shared';
 import { ScrapeBadge } from '../board/ScrapeBadge';
 import { call, serverNow, socket, store, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
-import { Avatar, ConnectionBanner, KindIcon, RepostIcon } from '../ui/kit';
+import { Avatar, ConnectionBanner, KindIcon, Logo } from '../ui/kit';
 import { sfx } from '../ui/sounds';
 import { PLAYER_KEY, type PlayerSession } from './Join';
 
@@ -71,12 +71,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 function Header({ view }: { view: PlayerView }) {
   return (
     <header className="flex items-center justify-between py-2">
-      <div className="flex items-center gap-2 font-black">
-        <span className="grid size-8 place-items-center rounded-lg bg-brand">
-          <RepostIcon size={17} />
-        </span>
-        {GAME_TITLE}
-      </div>
+      <Logo size={17} />
       <div className="flex items-center gap-2 text-sm">
         <span className="font-semibold">{view.me.name}</span>
         {view.phase !== 'lobby' && <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-bold tabular-nums">{view.me.score}</span>}
@@ -101,7 +96,7 @@ function Lobby({ view }: { view: PlayerView }) {
     <div className="m-auto w-full space-y-6 text-center">
       <Avatar name={view.me.name} size={88} />
       <div>
-        <div className="text-2xl font-black">{view.me.name}</div>
+        <div className="text-2xl font-display font-extrabold">{view.me.name}</div>
         <div className="text-dim">@{view.me.nick}</div>
       </div>
       <ScrapeBadge info={s} />
@@ -168,12 +163,12 @@ function Round({ view, session }: { view: PlayerView; session: PlayerSession }) 
           <Result round={round} ownerName={ownerName!} />
         ) : voted ? (
           <div className="pop-in space-y-2">
-            <div className="text-2xl font-black">Голос принят</div>
+            <div className="text-2xl font-display font-extrabold">Голос принят</div>
             <div className="text-dim">Ждём остальных</div>
           </div>
         ) : (
           <div className="space-y-2">
-            <div className="text-2xl font-black">{KIND_QUESTION[round.kind]}</div>
+            <div className="text-2xl font-display font-extrabold">{KIND_QUESTION[round.kind]}</div>
             <div className="text-dim">{round.voteOpen ? 'Смотрите на экран и жмите' : 'Голосование вот-вот откроется'}</div>
           </div>
         )}
@@ -225,7 +220,7 @@ function Result({ round, ownerName }: { round: NonNullable<PlayerView['round']>;
     return (
       <div className="pop-in space-y-2">
         <div className="text-sm uppercase tracking-widest text-dim">{KIND_YOURS[round.kind]}</div>
-        <div className="text-3xl font-black">
+        <div className="text-3xl font-display font-extrabold">
           Обманули {r.fooled} из {r.voters}
         </div>
         <div className="text-2xl font-bold text-brand-2">+{r.gain}</div>
@@ -238,11 +233,11 @@ function Result({ round, ownerName }: { round: NonNullable<PlayerView['round']>;
       </div>
       {r.correct ? (
         <>
-          <div className="text-4xl font-black">Верно</div>
+          <div className="text-4xl font-display font-extrabold">Верно</div>
           <div className="text-2xl font-bold text-brand-2">+{r.gain}</div>
         </>
       ) : (
-        <div className="text-4xl font-black text-white/70">{round.myVote ? 'Мимо' : 'Не успели'}</div>
+        <div className="text-4xl font-display font-extrabold text-white/70">{round.myVote ? 'Мимо' : 'Не успели'}</div>
       )}
     </div>
   );
@@ -252,7 +247,7 @@ function Final({ view }: { view: PlayerView }) {
   return (
     <div className="m-auto w-full space-y-5 text-center">
       <div className="text-sm uppercase tracking-widest text-dim">ваше место</div>
-      <div className="text-7xl font-black">{view.me.place}</div>
+      <div className="text-7xl font-display font-extrabold">{view.me.place}</div>
       <div className="text-xl">{view.me.score} очков</div>
       <p className="text-sm text-dim">Если ведущий начнёт ещё партию, вы останетесь в комнате.</p>
       <ol className="space-y-1 text-left">

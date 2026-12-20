@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { GAME_TITLE, normalizeNick } from '@rg/shared';
+import { normalizeNick } from '@rg/shared';
 import { call, store } from '../net/socket';
-import { RepostIcon, Spinner } from '../ui/kit';
+import { Logo, Spinner } from '../ui/kit';
 import { unlockAudio } from '../ui/sounds';
 
 export interface PlayerSession {
@@ -48,12 +48,9 @@ export default function Join() {
   const field = 'w-full rounded-xl border border-line bg-panel px-4 py-3.5 text-lg outline-none focus:border-brand';
   return (
     <div className="mx-auto flex min-h-full max-w-md flex-col px-6 pb-[max(env(safe-area-inset-bottom),1.5rem)] pt-10">
-      <div className="mb-8 flex items-center gap-3">
-        <span className="grid size-11 place-items-center rounded-xl bg-brand">
-          <RepostIcon size={24} />
-        </span>
-        <h1 className="text-3xl font-black">{GAME_TITLE}</h1>
-      </div>
+      <h1 className="mb-8">
+        <Logo size={28} />
+      </h1>
       <p className="mb-8 text-dim">
         Введите имя и свой ник в TikTok. Игра сама найдёт ваши репосты и лайки. Вкладки «Репосты» и «Понравившиеся» в профиле должны быть открыты.
       </p>
