@@ -3,10 +3,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { GAME_TITLE, type PlayerView } from '@rg/shared';
+import { GAME_TITLE, KIND_QUESTION, KIND_VERB, KIND_YOURS, type PlayerView } from '@rg/shared';
 import { ScrapeBadge } from '../board/ScrapeBadge';
 import { call, serverNow, socket, store, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
-import { Avatar, ConnectionBanner, RepostIcon } from '../ui/kit';
+import { Avatar, ConnectionBanner, KindIcon, RepostIcon } from '../ui/kit';
 import { sfx } from '../ui/sounds';
 import { PLAYER_KEY, type PlayerSession } from './Join';
 
@@ -89,12 +89,14 @@ function Lobby({ view }: { view: PlayerView }) {
   const s = view.me.scrape;
   const note =
     s.status === 'ok'
-      ? 'Репосты найдены. Ждём начала игры.'
+      ? s.likesHidden
+        ? 'Репосты найдены, а лайки скрыты. Чтобы играли и они, откройте «Понравившиеся» в настройках приватности TikTok.'
+        : 'Нашли, ждём начала игры.'
       : s.status === 'queued' || s.status === 'running'
-        ? 'Ищем ваши репосты, это до минуты.'
+        ? 'Ищем ваши репосты и лайки, это до пары минут.'
         : s.status === 'captcha'
           ? 'TikTok показал капчу. Ведущий решит её на ноутбуке.'
-          : 'Ваших репостов в игре не будет, но угадывать можно. Откройте вкладку «Репосты» в настройках приватности TikTok, и ведущий повторит поиск.';
+          : 'Ваших постов в игре не будет, но угадывать можно. Откройте вкладки «Репосты» и «Понравившиеся» в настройках приватности TikTok, и ведущий повторит поиск.';
   return (
     <div className="m-auto w-full space-y-6 text-center">
       <Avatar name={view.me.name} size={88} />
@@ -171,7 +173,7 @@ function Round({ view, session }: { view: PlayerView; session: PlayerSession }) 
           </div>
         ) : (
           <div className="space-y-2">
-            <div className="text-2xl font-black">Чей это репост?</div>
+            <div className="text-2xl font-black">{KIND_QUESTION[round.kind]}</div>
             <div className="text-dim">{round.voteOpen ? 'Смотрите на экран и жмите' : 'Голосование вот-вот откроется'}</div>
           </div>
         )}
@@ -206,7 +208,7 @@ function Round({ view, session }: { view: PlayerView; session: PlayerSession }) 
                         : 'bg-white/8 text-white/50'
               }`}
             >
-              <RepostIcon size={20} />
+              <KindIcon kind={round.kind} size={20} />
               <span className="flex-1 truncate">{o.name}</span>
               {chosen && <span className="text-sm font-semibold opacity-80">ваш выбор</span>}
             </button>
@@ -222,7 +224,7 @@ function Result({ round, ownerName }: { round: NonNullable<PlayerView['round']>;
   if (round.mine)
     return (
       <div className="pop-in space-y-2">
-        <div className="text-sm uppercase tracking-widest text-dim">это был ваш репост</div>
+        <div className="text-sm uppercase tracking-widest text-dim">{KIND_YOURS[round.kind]}</div>
         <div className="text-3xl font-black">
           Обманули {r.fooled} из {r.voters}
         </div>
@@ -231,7 +233,9 @@ function Result({ round, ownerName }: { round: NonNullable<PlayerView['round']>;
     );
   return (
     <div className="pop-in space-y-2">
-      <div className="text-sm uppercase tracking-widest text-dim">репостнул(а) {ownerName}</div>
+      <div className="text-sm uppercase tracking-widest text-dim">
+        {KIND_VERB[round.kind]} {ownerName}
+      </div>
       {r.correct ? (
         <>
           <div className="text-4xl font-black">Верно</div>
@@ -250,6 +254,7 @@ function Final({ view }: { view: PlayerView }) {
       <div className="text-sm uppercase tracking-widest text-dim">ваше место</div>
       <div className="text-7xl font-black">{view.me.place}</div>
       <div className="text-xl">{view.me.score} очков</div>
+      <p className="text-sm text-dim">Если ведущий начнёт ещё партию, вы останетесь в комнате.</p>
       <ol className="space-y-1 text-left">
         {view.standings.map((s) => (
           <li key={s.id} className={`flex gap-3 rounded-xl px-4 py-2 ${s.id === view.me.id ? 'bg-brand/20' : 'bg-white/5'}`}>

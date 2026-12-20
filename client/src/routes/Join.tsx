@@ -55,7 +55,7 @@ export default function Join() {
         <h1 className="text-3xl font-black">{GAME_TITLE}</h1>
       </div>
       <p className="mb-8 text-dim">
-        Введите имя и свой ник в TikTok. Игра сама найдёт ваши репосты. Вкладка «Репосты» в профиле должна быть открыта.
+        Введите имя и свой ник в TikTok. Игра сама найдёт ваши репосты и лайки. Вкладки «Репосты» и «Понравившиеся» в профиле должны быть открыты.
       </p>
       <form onSubmit={submit} className="mt-auto space-y-3">
         {!params.get('code') && (

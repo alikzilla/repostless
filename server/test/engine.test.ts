@@ -202,3 +202,106 @@ describe('секретность', () => {
     expect(boardView(r).round!.reveal!.ownerId).toBe(owner);
   });
 });
+
+describe('лайки и режимы', () => {
+  const liked = (id: string): Post => ({ ...post(id), kind: 'like' });
+  function mixed(id: string, reposts: string[], likes: string[]): E.Player {
+    const p = player(id, reposts);
+    p.posts = [...reposts.map(post), ...likes.map(liked)];
+    return p;
+  }
+
+  it('режим выбирает репосты, лайки или всё вместе; без kind — это репост', () => {
+    const players = [mixed('a', ['a1', 'a2', 'a3'], ['al1', 'al2', 'al3']), mixed('b', ['b1', 'b2', 'b3'], ['bl1', 'bl2', 'bl3'])];
+    const ids = (source: 'reposts' | 'likes' | 'both', k = 6) =>
+      E.planPool(players, k, { source }).take.get('a')!.map((p) => p.id);
+    expect(ids('reposts')).toEqual(['a1', 'a2', 'a3']);
+    expect(ids('likes')).toEqual(['al1', 'al2', 'al3']);
+    expect(ids('both')).toEqual(['a1', 'al1', 'a2', 'al2', 'a3', 'al3']);
+    // Всё вместе при k=4: и репосты, и лайки, а не одни репосты.
+    expect(ids('both', 4)).toEqual(['a1', 'al1', 'a2', 'al2']);
+  });
+
+  it('видео, которое лайкнул один, а репостнул другой, выкидывается у обоих', () => {
+    const players = [mixed('a', ['x', 'a1', 'a2', 'a3'], []), mixed('b', ['b1', 'b2', 'b3'], ['x'])];
+    const { take } = E.planPool(players, 6, { source: 'both' });
+    expect(take.get('a')!.map((p) => p.id)).not.toContain('x');
+    expect(take.get('b')!.map((p) => p.id)).not.toContain('x');
+  });
+
+  it('игрок видит, репост это или лайк', () => {
+    const r = room([mixed('a', [], ['al1', 'al2', 'al3']), mixed('b', [], ['bl1', 'bl2', 'bl3'])]);
+    r.settings.source = 'likes';
+    E.startGame(r, 0, seq(0.1, 0.7, 0.3));
+    expect(playerView(r, 'a')!.round!.kind).toBe('like');
+  });
+
+  it('пустой режим: понятная подсказка', () => {
+    const r = room([player('a', ['1', '2', '3']), player('b', ['4', '5', '6'])]);
+    r.settings.source = 'likes';
+    expect(E.startCheck(r)).toBe('Ни у кого нет лайков');
+  });
+});
+
+describe('ещё одна партия', () => {
+  function played(): E.Room {
+    const r = room([player('a', ['a1', 'a2', 'a3', 'a4', 'a5', 'a6']), player('b', ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'])]);
+    r.settings.perPlayer = 3;
+    E.startGame(r, 0, seq(0.2, 0.8, 0.5));
+    while (r.phase !== 'podium') {
+      if (r.phase === 'round') E.reveal(r, 1000);
+      E.next(r, 2000);
+    }
+    return r;
+  }
+
+  it('с подиума обратно в лобби: игроки на месте, очки обнулены, номер партии вырос', () => {
+    const r = played();
+    r.players[0]!.score = 1234;
+    E.playAgain(r);
+    expect(r.phase).toBe('lobby');
+    expect(r.players).toHaveLength(2);
+    expect(r.players.every((p) => p.score === 0)).toBe(true);
+    expect(r.gameNo).toBe(2);
+    expect(boardView(r).gameNo).toBe(2);
+  });
+
+  it('показанные посты в новой партии не повторяются', () => {
+    const r = played();
+    const first = new Set(r.used);
+    expect(first.size).toBe(6);
+    E.playAgain(r);
+    E.startGame(r, 10_000, seq(0.4, 0.1, 0.9));
+    const second = r.pool.map((it) => it.post.id);
+    expect(second).toHaveLength(6);
+    expect(second.some((id) => first.has(id))).toBe(false);
+  });
+
+  it('когда новых постов не осталось, ведущему говорят, что делать', () => {
+    const r = room([player('a', ['a1', 'a2', 'a3']), player('b', ['b1', 'b2', 'b3'])]);
+    E.startGame(r, 0, seq(0.5));
+    while (r.phase !== 'podium') {
+      if (r.phase === 'round') E.reveal(r, 1000);
+      E.next(r, 2000);
+    }
+    E.playAgain(r);
+    expect(E.startCheck(r)).toMatch(/уже были в прошлых партиях/);
+  });
+
+  it('новую партию нельзя начать посреди текущей', () => {
+    const r = room([player('a', ['a1', 'a2', 'a3']), player('b', ['b1', 'b2', 'b3'])]);
+    E.startGame(r, 0, seq(0.5));
+    expect(() => E.playAgain(r)).toThrow();
+  });
+
+  it('старые сохранённые комнаты получают новые поля', () => {
+    const r = room([]) as Partial<E.Room> as E.Room;
+    delete (r as { used?: string[] }).used;
+    delete (r as { gameNo?: number }).gameNo;
+    delete (r.settings as { source?: string }).source;
+    E.upgradeRoom(r);
+    expect(r.used).toEqual([]);
+    expect(r.gameNo).toBe(1);
+    expect(r.settings.source).toBe('both');
+  });
+});

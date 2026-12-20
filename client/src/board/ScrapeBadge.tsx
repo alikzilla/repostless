@@ -1,13 +1,13 @@
-import type { ScrapeInfo } from '@rg/shared';
+import { LIKES, plural, POSTS, REPOSTS, type ScrapeInfo } from '@rg/shared';
 import { Spinner } from '../ui/kit';
 
 const LABEL: Record<ScrapeInfo['status'], string> = {
   queued: 'в очереди',
-  running: 'ищем репосты',
+  running: 'ищем репосты и лайки',
   ok: '',
   private: 'закрыт или скрыт',
   not_found: 'нет такого ника',
-  empty: 'нет репостов',
+  empty: 'ничего не нашли',
   captcha: 'капча на ноутбуке',
   error: 'ошибка',
 };
@@ -23,10 +23,19 @@ const ICON: Record<ScrapeInfo['status'], string> = {
   error: '⚠️',
 };
 
-/** Статус поиска репостов: ⏳ ищем / ✅ N / 🔒 закрыт / ∅ пусто / ⚠️ ошибка / 🧩 капча. */
+/** «6 репостов · 4 лайка»; у старого кэша без разбивки — «6 постов». */
+export function foundText(info: ScrapeInfo): string {
+  if (info.reposts === undefined && info.likes === undefined) return plural(info.count, POSTS);
+  const parts = [];
+  if (info.reposts) parts.push(plural(info.reposts, REPOSTS));
+  if (info.likes) parts.push(plural(info.likes, LIKES));
+  return parts.join(' · ') || plural(info.count, POSTS);
+}
+
+/** Статус поиска: ⏳ ищем / ✅ 6 репостов · 4 лайка / 🔒 закрыт / ∅ пусто / ⚠️ ошибка / 🧩 капча. */
 export function ScrapeBadge({ info, compact = false }: { info: ScrapeInfo; compact?: boolean }) {
   const busy = info.status === 'queued' || info.status === 'running';
-  const text = info.status === 'ok' ? `${info.count} репостов` : LABEL[info.status];
+  const text = info.status === 'ok' ? foundText(info) : LABEL[info.status];
   const tone =
     info.status === 'ok'
       ? 'bg-emerald-500/15 text-emerald-300'

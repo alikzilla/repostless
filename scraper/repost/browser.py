@@ -1,4 +1,4 @@
-"""Сбор репостов через настоящий Chromium: подписи запросов делает сама страница TikTok."""
+"""Сбор репостов и лайков через настоящий Chromium: подписи запросов делает сама страница TikTok."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 from playwright.sync_api import Page, Response, sync_playwright
 
 from .media import attach_photo_media
-from .models import Post, ScrapeResult, UserInfo, normalize_username
+from .models import Post, ScrapeResult, UserInfo, combine_sources, normalize_username
 from .parse import classify_profile_html, merge_posts, parse_item_list
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -19,7 +19,24 @@ DEFAULT_MEDIA_ROOT = DATA_DIR / "cache"
 # Постоянный профиль браузера: решённая однажды капча остаётся в cookies.
 BROWSER_PROFILE_DIR = DATA_DIR / "browser-profile"
 
-REPOST_API = "/api/repost/item_list"
+# Вкладки профиля, которые собираем. Ответы TikTok ловим по адресу API.
+# Репосты проверены вживую; лайки собраны по тому же образцу и требуют проверки
+# на открытом профиле (адрес API у TikTok может отличаться — ловим все известные варианты).
+SOURCES = {
+    "reposts": {
+        "kind": "repost",
+        "api": ("/api/repost/item_list",),
+        "selectors": ("[data-e2e='repost-tab']", "[data-e2e='reposts-tab']"),
+        "names": re.compile(r"^\s*(reposts?|репост\w*)\s*$", re.I),
+    },
+    "likes": {
+        "kind": "like",
+        "api": ("/api/favorite/item_list", "/api/user/liked", "/api/like/item_list"),
+        "selectors": ("[data-e2e='liked-tab']", "[data-e2e='likes-tab']"),
+        "names": re.compile(r"^\s*(liked|likes|понравившиеся)\s*$", re.I),
+    },
+}
+ALL_API = tuple(api for src in SOURCES.values() for api in src["api"])
 USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
@@ -31,10 +48,6 @@ CAPTCHA_SELECTORS = (
     ".captcha-verify-container",
     "[id*='captcha-verify']",
     "iframe[src*='captcha']",
-)
-REPOST_TAB_SELECTORS = (
-    "[data-e2e='repost-tab']",
-    "[data-e2e='reposts-tab']",
 )
 PROFILE_DATA_SELECTOR = "script#__UNIVERSAL_DATA_FOR_REHYDRATION__"
 PROFILE_WAIT_MS = 20000
@@ -73,11 +86,12 @@ def wait_out_captcha(page: Page, headful: bool) -> bool:
     return False
 
 
-def _visible_repost_tab(page: Page):
-    candidates = [page.locator(sel).first for sel in REPOST_TAB_SELECTORS]
+def _visible_tab(page: Page, source: str):
+    spec = SOURCES[source]
+    candidates = [page.locator(sel).first for sel in spec["selectors"]]
     candidates += [
-        page.get_by_role("tab", name=re.compile(r"repost", re.I)).first,
-        page.get_by_text(re.compile(r"^\s*Reposts?\s*$", re.I)).first,
+        page.get_by_role("tab", name=spec["names"]).first,
+        page.get_by_text(spec["names"]).first,
     ]
     for loc in candidates:
         try:
@@ -88,18 +102,18 @@ def _visible_repost_tab(page: Page):
     return None
 
 
-def wait_tab_or_captcha(page: Page, headful: bool):
-    """Ждём вкладку «Репосты». Капча по дороге — решаем (в окне) или сдаёмся.
+def wait_tab_or_captcha(page: Page, headful: bool, source: str, wait_s: float = TAB_OR_CAPTCHA_WAIT_S):
+    """Ждём вкладку профиля. Капча по дороге — решаем (в окне) или сдаёмся.
 
     Возвращает (вкладка | None, капча_не_решена: bool).
     """
-    deadline = time.monotonic() + TAB_OR_CAPTCHA_WAIT_S
+    deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
         if detect_captcha(page):
             if not wait_out_captcha(page, headful):
                 return None, True
-            deadline = time.monotonic() + TAB_OR_CAPTCHA_WAIT_S
-        tab = _visible_repost_tab(page)
+            deadline = time.monotonic() + wait_s
+        tab = _visible_tab(page, source)
         if tab is not None:
             return tab, False
         page.wait_for_timeout(500)
@@ -113,13 +127,14 @@ def scrape_reposts(
     media_root: Path = DEFAULT_MEDIA_ROOT,
     dump_raw: Path | None = None,
     timeout_s: int = 60,
+    sources: tuple[str, ...] = ("reposts", "likes"),
 ) -> ScrapeResult:
     started = time.monotonic()
 
-    def done(status, user=None, posts=(), error=None, dropped=0) -> ScrapeResult:
+    def done(status, user=None, posts=(), error=None, dropped=0, sources=None) -> ScrapeResult:
         took = int((time.monotonic() - started) * 1000)
         log(f"{status} за {took} мс" + (f" ({error})" if error else ""))
-        return ScrapeResult(status, user, list(posts), took, error, dropped)
+        return ScrapeResult(status, user, list(posts), took, error, dropped, dict(sources or {}))
 
     try:
         nick = normalize_username(username)
@@ -140,18 +155,18 @@ def scrape_reposts(
                 viewport={"width": 1280, "height": 900},
             )
             try:
-                return _scrape(context, nick, count, headful, media_root, dump_raw, started, timeout_s, done)
+                return _scrape(context, nick, count, headful, media_root, dump_raw, started, timeout_s, done, sources)
             finally:
                 context.close()
     except Exception as exc:  # noqa: BLE001 — наружу только ScrapeResult
         return done("error", error=f"{type(exc).__name__}: {exc}")
 
 
-def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeout_s, done) -> ScrapeResult:
+def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeout_s, done, sources) -> ScrapeResult:
     deadline = started + timeout_s
     page = context.new_page()
     responses: list[Response] = []
-    page.on("response", lambda r: responses.append(r) if REPOST_API in r.url else None)
+    page.on("response", lambda r: responses.append(r) if any(api in r.url for api in ALL_API) else None)
 
     log(f"открываю профиль @{nick}")
     page.goto(f"https://www.tiktok.com/@{nick}", wait_until="domcontentloaded", timeout=timeout_s * 1000)
@@ -170,56 +185,33 @@ def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeou
     if profile.status == "not_found":
         return done("not_found", error=f"status_code_{profile.status_code}")
     if profile.status == "private":
-        return done("private", profile.user, error="account_private")
+        return done("private", profile.user, error="account_private", sources={s: "private" for s in sources})
 
-    tab, captcha_left = wait_tab_or_captcha(page, headful)
-    if captcha_left:
-        return done("captcha", profile.user, error="captcha")
-    if tab is None:
-        if profile.status == "unknown":
-            return done("error", error="profile_unrecognized")
-        return done("private", profile.user, error="reposts_hidden")
-
-    tab.click()
-    log("вкладка «Репосты» открыта")
-    # Время, потраченное человеком на капчу в окне, не съедает время на прокрутку.
-    deadline = max(deadline, time.monotonic() + 20)
-
-    posts: list[Post] = []
-    seen_responses = 0
-    has_more = True
-    idle = 0
-    while time.monotonic() < deadline:
-        page.wait_for_timeout(1200)
-        if detect_captcha(page) and not wait_out_captcha(page, headful):
+    statuses: dict[str, str] = {}
+    errors: list[str] = []
+    collected: list[Post] = []
+    for i, source in enumerate(sources):
+        # Первая вкладка ждёт загрузку профиля, следующие уже на странице.
+        status, posts, error = _collect_tab(
+            page, responses, source, count, headful, dump_raw, wait_s=TAB_OR_CAPTCHA_WAIT_S if i == 0 else 5
+        )
+        if status == "error" and profile.status == "unknown" and error == "tab_missing":
+            status, error = "error", "profile_unrecognized"
+        statuses[source] = status
+        if error:
+            errors.append(f"{source}:{error}")
+        log(f"{source}: {status}, постов {len(posts)}")
+        seen = {p.id for p in collected}
+        collected += [p for p in posts if p.id not in seen]
+        if status == "captcha":
             break
-        new = responses[seen_responses:]
-        seen_responses = len(responses)
-        for response in new:
-            try:
-                payload = response.json()
-            except Exception:
-                continue
-            if dump_raw:
-                n = len(list(dump_raw.glob("item_list_*.json"))) + 1
-                (dump_raw / f"item_list_{n}.json").write_text(json.dumps(payload, ensure_ascii=False))
-            page_posts, has_more = parse_item_list(payload)
-            posts = merge_posts(posts, page_posts, count)
-        log(f"собрано {len(posts)}, ответов {seen_responses}, hasMore={has_more}")
-        if len(posts) >= count or (seen_responses > 0 and not has_more):
-            break
-        idle = idle + 1 if not new else 0
-        if idle >= IDLE_SCROLLS_TO_STOP and seen_responses > 0:
-            break
-        page.mouse.wheel(0, 4000)
+        # Время, потраченное человеком на капчу, не съедает время на вкладки.
+        deadline = max(deadline, time.monotonic() + 20)
 
-    timed_out = time.monotonic() >= deadline
-    if seen_responses == 0:
-        if detect_captcha(page):
-            return done("captcha", profile.user, error="captcha")
-        return done("error", profile.user, error="timeout" if timed_out else "no_repost_responses")
-    if not posts:
-        return done("empty", profile.user)
+    overall = combine_sources(statuses)
+    error = ", ".join(errors) or None
+    if overall != "ok":
+        return done(overall, profile.user, error=error, sources=statuses)
 
     def fetch(url: str) -> bytes | None:
         resp = context.request.get(url, timeout=15000)
@@ -227,12 +219,74 @@ def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeou
 
     kept: list[Post] = []
     dropped = 0
-    for post in posts:
+    for post in collected:
         result = attach_photo_media(post, fetch, media_root)
         if result is None:
             dropped += 1
         else:
             kept.append(result)
     if not kept:
-        return done("empty", profile.user, error="all_photo_downloads_failed", dropped=dropped)
-    return done("ok", profile.user, kept, dropped=dropped)
+        return done("empty", profile.user, error="all_photo_downloads_failed", dropped=dropped, sources=statuses)
+    return done("ok", profile.user, kept, error=error, dropped=dropped, sources=statuses)
+
+
+def _collect_tab(page: Page, responses: list, source: str, count: int, headful: bool, dump_raw, wait_s: float):
+    """Открыть вкладку и прокрутить её. Возвращает (статус, посты, ошибка)."""
+    spec = SOURCES[source]
+    tab, captcha_left = wait_tab_or_captcha(page, headful, source, wait_s)
+    if captcha_left:
+        return "captcha", [], "captcha"
+    if tab is None:
+        # Вкладку не показывают, если она скрыта настройками приватности.
+        return "private", [], "tab_missing"
+
+    start_index = len(responses)
+    tab.click()
+    log(f"вкладка {source} открыта")
+    tab_deadline = time.monotonic() + 40
+
+    def mine(r) -> bool:
+        return any(api in r.url for api in spec["api"])
+
+    posts: list[Post] = []
+    seen = start_index
+    got = 0
+    has_more = True
+    idle = 0
+    while time.monotonic() < tab_deadline:
+        page.wait_for_timeout(1200)
+        if detect_captcha(page) and not wait_out_captcha(page, headful):
+            return "captcha", posts, "captcha"
+        new = [r for r in responses[seen:] if mine(r)]
+        seen = len(responses)
+        for response in new:
+            try:
+                payload = response.json()
+            except Exception:
+                continue
+            got += 1
+            if dump_raw:
+                n = len(list(dump_raw.glob(f"{source}_*.json"))) + 1
+                (dump_raw / f"{source}_{n}.json").write_text(json.dumps(payload, ensure_ascii=False))
+            page_posts, has_more = parse_item_list(payload)
+            for p in page_posts:
+                p.kind = spec["kind"]
+            posts = merge_posts(posts, page_posts, count)
+        log(f"{source}: собрано {len(posts)}, ответов {got}, hasMore={has_more}")
+        if len(posts) >= count or (got > 0 and not has_more):
+            break
+        idle = idle + 1 if not new else 0
+        if idle >= IDLE_SCROLLS_TO_STOP and got > 0:
+            break
+        # Вкладка открылась, а ответов нет совсем: у лайков это значит «скрыты».
+        if idle >= IDLE_SCROLLS_TO_STOP + 2 and got == 0:
+            break
+        page.mouse.wheel(0, 4000)
+
+    if got == 0:
+        if detect_captcha(page):
+            return "captcha", [], "captcha"
+        return ("private", [], "no_responses") if source == "likes" else ("error", [], "no_responses")
+    if not posts:
+        return "empty", [], None
+    return "ok", posts, None

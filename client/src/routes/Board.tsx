@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { GAME_TITLE, type BoardView, type PublicPlayer } from '@rg/shared';
+import { GAME_TITLE, KIND_QUESTION, KIND_VERB, plural, POSTS, type BoardView, type PublicPlayer } from '@rg/shared';
 import { Feed, FeedSlide } from '../board/Feed';
 import { Podium } from '../board/Podium';
 import { ScrapeBadge } from '../board/ScrapeBadge';
 import { call, socket, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
-import { Avatar, ConnectionBanner, QrCode, RepostIcon, usePublicUrl } from '../ui/kit';
+import { Avatar, ConnectionBanner, KindIcon, QrCode, usePublicUrl } from '../ui/kit';
 import { sfx, unlockAudio } from '../ui/sounds';
 
 export default function Board() {
@@ -64,7 +64,7 @@ function Lobby({ view }: { view: BoardView }) {
           {GAME_TITLE.split(' ')[0]} <span className="text-brand">{GAME_TITLE.split(' ').slice(1).join(' ')}</span>
         </h1>
         <p className="max-w-md text-xl text-dim">
-          Наведите камеру на код, введите имя и свой TikTok-ник. Репосты подтянутся сами, пока все собираются.
+          Наведите камеру на код, введите имя и свой TikTok-ник. Репосты и лайки подтянутся сами, пока все собираются.
         </p>
         <div className="flex items-center gap-8">
           <div className="rounded-3xl bg-white p-3">
@@ -79,8 +79,11 @@ function Lobby({ view }: { view: BoardView }) {
       </div>
       <div className="flex flex-col justify-center">
         <div className="mb-5 flex items-baseline justify-between">
-          <h2 className="text-3xl font-bold">Игроки · {view.players.length}</h2>
-          {view.poolPreview > 0 && <span className="text-lg text-dim">в игре будет {view.poolPreview} репостов</span>}
+          <h2 className="text-3xl font-bold">
+            Игроки · {view.players.length}
+            {view.gameNo > 1 && <span className="ml-3 text-xl font-semibold text-brand-2">партия {view.gameNo}</span>}
+          </h2>
+          {view.poolPreview > 0 && <span className="text-lg text-dim">в игре будет {plural(view.poolPreview, POSTS)}</span>}
         </div>
         {view.players.length === 0 ? (
           <div className="rounded-3xl border-2 border-dashed border-line p-12 text-center text-xl text-dim">Ждём первых игроков…</div>
@@ -212,7 +215,7 @@ function LeftPanel({ view, byId }: { view: BoardView; byId: Map<string, PublicPl
             <div className="text-2xl font-bold">
               {round.voted} из {round.eligible} ответили
             </div>
-            <div className="mt-1 text-dim">{round.voteOpen ? 'Чей это репост? Голосуйте с телефонов' : 'Сейчас откроется голосование'}</div>
+            <div className="mt-1 text-dim">{round.voteOpen ? `${KIND_QUESTION[round.post.kind ?? 'repost']} Голосуйте с телефонов` : 'Сейчас откроется голосование'}</div>
           </div>
         </>
       ) : (
@@ -221,7 +224,7 @@ function LeftPanel({ view, byId }: { view: BoardView; byId: Map<string, PublicPl
             <Avatar name={byId.get(reveal.ownerId)?.name ?? '?'} size={72} />
             <div>
               <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-widest text-brand">
-                <RepostIcon size={16} /> репостнул(а)
+                <KindIcon kind={round.post.kind} size={16} /> {KIND_VERB[round.post.kind ?? 'repost']}
               </div>
               <div className="text-4xl font-black">{byId.get(reveal.ownerId)?.name}</div>
             </div>

@@ -3,11 +3,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { HostAction, View } from '@rg/shared';
+import type { HostAction, Post, ScrapeInfo, View } from '@rg/shared';
 import { normalizeNick } from '@rg/shared';
 import * as E from './engine.js';
 import { boardView, hostView, playerView } from './projections.js';
-import type { ScrapeService } from './scraper.js';
+import type { ScrapeResult, ScrapeService } from './scraper.js';
 
 export interface Outbox {
   toBoard(code: string, v: View): void;
@@ -24,6 +24,16 @@ function roomCode(taken: Set<string>): string {
     const code = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
     if (!taken.has(code)) return code;
   }
+}
+
+/** Итог поиска для карточки игрока: сколько репостов, сколько лайков, что закрыто. */
+export function scrapeInfo(res: ScrapeResult, posts: Post[]): ScrapeInfo {
+  const likes = posts.filter((p) => E.kindOf(p) === 'like').length;
+  const info: ScrapeInfo = { status: res.status, count: posts.length, reposts: posts.length - likes, likes };
+  if (res.sources?.likes && res.sources.likes !== 'ok' && res.sources.likes !== 'empty') info.likesHidden = true;
+  if (res.sources?.reposts && res.sources.reposts !== 'ok' && res.sources.reposts !== 'empty') info.repostsHidden = true;
+  if (res.error) info.error = res.error;
+  return info;
 }
 
 export class RoomRuntime {
@@ -169,7 +179,7 @@ export class RoomRuntime {
       .then((res) =>
         this.updatePlayer(playerId, nick, (pl) => {
           pl.posts = res.status === 'ok' ? res.posts : [];
-          pl.scrape = { status: res.status, count: pl.posts.length, ...(res.error ? { error: res.error } : {}) };
+          pl.scrape = scrapeInfo(res, pl.posts);
         }),
       )
       .catch((e: unknown) =>
@@ -226,6 +236,9 @@ export class RoomRuntime {
       case 'end':
         E.endGame(room);
         break;
+      case 'playAgain':
+        E.playAgain(room);
+        break;
       case 'addBots':
         this.addBots();
         return;
@@ -281,7 +294,7 @@ export class RoomManager {
     for (const f of files.filter((x) => x.endsWith('.json'))) {
       const file = path.join(this.dir, f);
       try {
-        const room = JSON.parse(await readFile(file, 'utf8')) as E.Room;
+        const room = E.upgradeRoom(JSON.parse(await readFile(file, 'utf8')) as E.Room);
         if (Date.now() - room.createdAt > ROOM_TTL_MS) {
           await rm(file, { force: true });
           continue;

@@ -2,6 +2,28 @@
 
 export type PostType = 'video' | 'photo';
 
+/** Откуда пост у игрока: он его репостнул или лайкнул. */
+export type PostKind = 'repost' | 'like';
+
+/** Что угадываем в партии. */
+export type SourceMode = 'reposts' | 'likes' | 'both';
+
+export const KIND_VERB: Record<PostKind, string> = { repost: 'репостнул(а)', like: 'лайкнул(а)' };
+export const KIND_QUESTION: Record<PostKind, string> = { repost: 'Чей это репост?', like: 'Чей это лайк?' };
+export const KIND_YOURS: Record<PostKind, string> = { repost: 'это был ваш репост', like: 'это был ваш лайк' };
+export const SOURCE_LABEL: Record<SourceMode, string> = { reposts: 'Репосты', likes: 'Лайки', both: 'Всё вместе' };
+
+/** «1 пост», «3 поста», «5 постов». */
+export function plural(n: number, [one, few, many]: [string, string, string]): string {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  const word = m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+  return `${n} ${word}`;
+}
+export const POSTS: [string, string, string] = ['пост', 'поста', 'постов'];
+export const REPOSTS: [string, string, string] = ['репост', 'репоста', 'репостов'];
+export const LIKES: [string, string, string] = ['лайк', 'лайка', 'лайков'];
+
 export interface PostStats {
   likes: number;
   comments: number;
@@ -24,6 +46,8 @@ export interface Post {
   cover: string;
   createTime: number;
   stats: PostStats;
+  /** Репост или лайк игрока. Нет поля — репост (старый кэш). */
+  kind?: PostKind;
 }
 
 export type ScrapeStatus =
@@ -38,8 +62,14 @@ export type ScrapeStatus =
 
 export interface ScrapeInfo {
   status: ScrapeStatus;
-  /** Сколько постов годится для игры (после отсева). */
+  /** Сколько постов годится для игры (после отсева), репосты и лайки вместе. */
   count: number;
+  reposts?: number;
+  likes?: number;
+  /** Вкладка «Понравившиеся» закрыта или не нашлась. */
+  likesHidden?: boolean;
+  /** Вкладка «Репосты» закрыта или не нашлась. */
+  repostsHidden?: boolean;
   error?: string;
 }
 
@@ -48,9 +78,11 @@ export interface Settings {
   perPlayer: number;
   /** Таймер голосования, секунды. */
   timerSec: number;
+  /** Угадываем репосты, лайки или всё вместе. */
+  source: SourceMode;
 }
 
-export const DEFAULT_SETTINGS: Settings = { perPlayer: 6, timerSec: 20 };
+export const DEFAULT_SETTINGS: Settings = { perPlayer: 6, timerSec: 20, source: 'both' };
 export const PER_PLAYER_RANGE = [3, 8] as const;
 export const TIMER_RANGE = [10, 60] as const;
 
@@ -101,6 +133,10 @@ export interface BoardView {
   round: BoardRound | null;
   /** Сколько постов войдёт в игру, если нажать «Начать» сейчас. */
   poolPreview: number;
+  /** Какая по счёту партия в этой комнате (с 1). */
+  gameNo: number;
+  /** Сколько постов уже показано в прошлых партиях: они не повторяются. */
+  usedCount: number;
 }
 
 export interface HostView extends Omit<BoardView, 'role'> {
@@ -120,6 +156,8 @@ export interface PlayerRound {
   timerMs: number;
   /** Только у владельца поста: «это твой». */
   mine: boolean;
+  /** Репост или лайк: «Чей это репост?» / «Чей это лайк?». */
+  kind: PostKind;
   myVote: string | null;
   result: null | {
     ownerId: string;
@@ -156,6 +194,8 @@ export type HostAction =
   | { type: 'pause' }
   | { type: 'skip' }
   | { type: 'end' }
+  /** С подиума обратно в лобби: те же игроки, новые посты. */
+  | { type: 'playAgain' }
   /** Только в режиме заглушки: тестовые игроки, которые голосуют сами. */
   | { type: 'addBots' };
 

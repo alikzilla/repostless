@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { GAME_TITLE, PER_PLAYER_RANGE, TIMER_RANGE, type HostAction, type HostView } from '@rg/shared';
+import { GAME_TITLE, PER_PLAYER_RANGE, plural, POSTS, SOURCE_LABEL, TIMER_RANGE, type HostAction, type HostView, type SourceMode } from '@rg/shared';
 import { ScrapeBadge } from '../board/ScrapeBadge';
 import { call, store, useAttach, useConnected, useServerNow, useView } from '../net/socket';
 import { Avatar, ConnectionBanner, QrCode, usePublicUrl } from '../ui/kit';
@@ -89,6 +89,7 @@ export default function Host() {
         <div className="flex items-center gap-4">
           <span className="text-2xl font-black">{GAME_TITLE}</span>
           <span className="rounded-lg bg-white/10 px-3 py-1 font-mono text-lg font-bold tracking-widest">{view.code}</span>
+          {view.gameNo > 1 && <span className="text-dim">партия {view.gameNo}</span>}
         </div>
         <div className="flex items-center gap-3">
           <a
@@ -116,12 +117,17 @@ export default function Host() {
         {(view.phase === 'round' || view.phase === 'reveal') && <GameControls view={view} act={act} />}
         {view.phase === 'podium' && (
           <div className="space-y-6 text-center">
-            <h2 className="text-4xl font-black">Игра окончена</h2>
-            <p className="text-dim">Подиум на доске. Для новой игры создайте новую комнату.</p>
+            <h2 className="text-4xl font-black">Партия окончена</h2>
+            <p className="text-dim">Подиум на доске. Игроки остаются в комнате: можно сразу играть дальше, уже с другими постами.</p>
             <Standings view={view} />
-            <button type="button" onClick={newRoom} className="rounded-full bg-brand px-8 py-3 text-lg font-bold">
-              Новая комната
-            </button>
+            <div className="flex flex-wrap justify-center gap-3">
+              <button type="button" onClick={() => act({ type: 'playAgain' })} className="rounded-full bg-brand px-8 py-3 text-lg font-bold">
+                Играть ещё раз
+              </button>
+              <button type="button" onClick={newRoom} className="rounded-full bg-white/10 px-8 py-3 text-lg font-semibold hover:bg-white/20">
+                Новая комната
+              </button>
+            </div>
           </div>
         )}
       </main>
@@ -217,8 +223,9 @@ function LobbyControls({ view, act }: { view: HostView; act: (a: HostAction) => 
         </div>
 
         <div className="space-y-4 rounded-2xl bg-panel p-5">
+          <SourcePicker value={view.settings.source} onChange={(source) => act({ type: 'settings', settings: { source } })} />
           <Range
-            label="Репостов на человека"
+            label="Постов на человека"
             value={view.settings.perPlayer}
             range={PER_PLAYER_RANGE}
             onChange={(v) => act({ type: 'settings', settings: { perPlayer: v } })}
@@ -230,7 +237,10 @@ function LobbyControls({ view, act }: { view: HostView; act: (a: HostAction) => 
             step={5}
             onChange={(v) => act({ type: 'settings', settings: { timerSec: v } })}
           />
-          <div className="text-sm text-dim">В игре будет {view.poolPreview} репостов</div>
+          <div className="text-sm text-dim">
+            В игре будет {plural(view.poolPreview, POSTS)}
+            {view.usedCount > 0 && <>. Уже показанные ({view.usedCount}) не повторятся</>}
+          </div>
         </div>
 
         <button
@@ -318,6 +328,29 @@ function Standings({ view }: { view: HostView }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+function SourcePicker({ value, onChange }: { value: SourceMode; onChange: (v: SourceMode) => void }) {
+  const modes: SourceMode[] = ['reposts', 'likes', 'both'];
+  return (
+    <div>
+      <div className="mb-1 text-sm">Что угадываем</div>
+      <div className="grid grid-cols-3 gap-1 rounded-full bg-black/30 p-1" role="radiogroup">
+        {modes.map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={value === m}
+            onClick={() => onChange(m)}
+            className={`rounded-full py-1.5 text-sm font-semibold transition-colors ${value === m ? 'bg-brand text-white' : 'text-dim hover:text-white'}`}
+          >
+            {SOURCE_LABEL[m]}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

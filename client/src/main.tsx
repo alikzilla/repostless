@@ -18,7 +18,7 @@ function Home() {
           <RepostIcon size={34} />
         </span>
         <h1 className="text-5xl font-black">{GAME_TITLE}</h1>
-        <p className="text-dim">На экране крутится репост одного из вас. Угадайте с телефонов, кто его сделал.</p>
+        <p className="text-dim">На экране крутится репост или лайк одного из вас. Угадайте с телефонов, чей он.</p>
         <div className="flex flex-col gap-3">
           <Link to="/host" className="rounded-2xl bg-brand py-4 text-lg font-bold">
             Я ведущий: создать игру

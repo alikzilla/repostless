@@ -2,7 +2,7 @@
 // ни в одну проекцию до раскрытия, кроме флага `mine` у самого владельца.
 
 import type { BoardRound, BoardView, HostView, PlayerView, PublicPlayer } from '@rg/shared';
-import { currentItem, eligibleVoters, places, planPool, startCheck, type Room } from './engine.js';
+import { currentItem, eligibleVoters, kindOf, places, planPool, poolOptions, startCheck, type Room } from './engine.js';
 
 function publicPlayers(room: Room): PublicPlayer[] {
   return room.players.map((p) => ({
@@ -55,7 +55,7 @@ function boardRound(room: Room): BoardRound | null {
 function poolPreview(room: Room): number {
   if (room.phase !== 'lobby') return room.pool.length;
   let n = 0;
-  for (const posts of planPool(room.players, room.settings.perPlayer).take.values()) n += posts.length;
+  for (const posts of planPool(room.players, room.settings.perPlayer, poolOptions(room)).take.values()) n += posts.length;
   return n;
 }
 
@@ -68,6 +68,8 @@ export function boardView(room: Room): BoardView {
     settings: { ...room.settings },
     round: boardRound(room),
     poolPreview: poolPreview(room),
+    gameNo: room.gameNo,
+    usedCount: room.used.length,
   };
 }
 
@@ -96,6 +98,7 @@ export function playerView(room: Room, playerId: string): PlayerView | null {
       pausedRemaining: r.pausedRemaining,
       timerMs: room.settings.timerSec * 1000,
       mine,
+      kind: kindOf(item.post),
       myVote,
       result: r.revealed
         ? {

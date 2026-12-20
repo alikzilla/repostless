@@ -6,8 +6,10 @@ import {
   TIMER_RANGE,
   type Phase,
   type Post,
+  type PostKind,
   type ScrapeInfo,
   type Settings,
+  type SourceMode,
 } from '@rg/shared';
 
 export interface Player {
@@ -59,6 +61,10 @@ export interface Room {
   players: Player[];
   pool: PoolItem[];
   round: Round | null;
+  /** Номер партии в комнате: «Играть ещё раз» увеличивает. */
+  gameNo: number;
+  /** id постов, уже показанных в этой комнате: в следующих партиях не повторяются. */
+  used: string[];
 }
 
 export const OPEN_FALLBACK_MS = 3000;
@@ -78,7 +84,25 @@ export function createRoom(code: string, hostToken: string, now: number): Room {
     players: [],
     pool: [],
     round: null,
+    gameNo: 1,
+    used: [],
   };
+}
+
+/** Комнаты, сохранённые до появления повторных партий и лайков. */
+export function upgradeRoom(room: Room): Room {
+  room.gameNo ??= 1;
+  room.used ??= [];
+  room.settings.source ??= 'both';
+  return room;
+}
+
+export const kindOf = (post: Post): PostKind => post.kind ?? 'repost';
+
+const SOURCE_KINDS: Record<SourceMode, PostKind[]> = { reposts: ['repost'], likes: ['like'], both: ['repost', 'like'] };
+
+export function sourceAllows(source: SourceMode, post: Post): boolean {
+  return SOURCE_KINDS[source].includes(kindOf(post));
 }
 
 const clamp = (n: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, Math.round(n)));
@@ -87,13 +111,49 @@ export function updateSettings(room: Room, patch: Partial<Settings>): void {
   if (room.phase !== 'lobby') throw new GameError('Настройки меняются только в лобби');
   if (patch.perPlayer !== undefined) room.settings.perPlayer = clamp(patch.perPlayer, PER_PLAYER_RANGE);
   if (patch.timerSec !== undefined) room.settings.timerSec = clamp(patch.timerSec, TIMER_RANGE);
+  if (patch.source !== undefined) {
+    if (!(patch.source in SOURCE_KINDS)) throw new GameError('Неизвестный режим');
+    room.settings.source = patch.source;
+  }
+}
+
+export interface PoolOptions {
+  source?: SourceMode;
+  /** Уже показанные посты: в пул не берём. */
+  used?: ReadonlySet<string>;
+}
+
+/** Посты игрока, которые подходят под режим и ещё не показывались. */
+export function playablePosts(p: Player, opts: PoolOptions = {}): Post[] {
+  const source = opts.source ?? 'both';
+  const ok = p.posts.filter((post) => sourceAllows(source, post) && !opts.used?.has(post.id));
+  if (source !== 'both') return ok;
+  // Всё вместе: чередуем репост и лайк, иначе первые k окажутся одними репостами.
+  const reposts = ok.filter((post) => kindOf(post) === 'repost');
+  const likes = ok.filter((post) => kindOf(post) === 'like');
+  const out: Post[] = [];
+  for (let i = 0; i < Math.max(reposts.length, likes.length); i++) {
+    if (reposts[i]) out.push(reposts[i]!);
+    if (likes[i]) out.push(likes[i]!);
+  }
+  return out;
+}
+
+export function poolOptions(room: Room): PoolOptions {
+  return { source: room.settings.source, used: new Set(room.used) };
 }
 
 // ─── Пул ───────────────────────────────────────────────────────────
 
 /** Сколько постов берём у каждого и у кого (правила из спеки, раздел «Пул»). */
-export function planPool(players: Player[], perPlayer: number): { k: number; take: Map<string, Post[]> } {
-  // 1. Пост, который есть у двух и больше игроков, выкидывается у всех.
+export function planPool(
+  players: Player[],
+  perPlayer: number,
+  opts: PoolOptions = {},
+): { k: number; take: Map<string, Post[]> } {
+  const avail = new Map(players.map((p) => [p.id, playablePosts(p, opts)]));
+  // 1. Пост, который есть у двух и больше игроков, выкидывается у всех
+  //    (видео, которое лайкнули двое, не угадать). Считаем по всем постам, не только по режиму.
   const owners = new Map<string, Set<string>>();
   for (const p of players) for (const post of p.posts) {
     const set = owners.get(post.id) ?? new Set<string>();
@@ -105,7 +165,7 @@ export function planPool(players: Player[], perPlayer: number): { k: number; tak
     const seen = new Set<string>();
     unique.set(
       p.id,
-      p.posts.filter((post) => {
+      avail.get(p.id)!.filter((post) => {
         if ((owners.get(post.id)?.size ?? 0) > 1 || seen.has(post.id)) return false;
         seen.add(post.id);
         return true;
@@ -177,7 +237,7 @@ function fisherYates<T>(arr: T[], rng: Rng): void {
 }
 
 export function buildPool(room: Room, rng: Rng): PoolItem[] {
-  const { take } = planPool(room.players, room.settings.perPlayer);
+  const { take } = planPool(room.players, room.settings.perPlayer, poolOptions(room));
   const items: PoolItem[] = [];
   for (const [ownerId, posts] of take) for (const post of posts) items.push({ post, ownerId });
   return shufflePool(items, rng);
@@ -188,8 +248,13 @@ export function startCheck(room: Room): string | null {
   if (room.players.length < 2) return 'Нужно хотя бы двое игроков';
   const busy = room.players.filter((p) => p.scrape.status === 'queued' || p.scrape.status === 'running');
   if (busy.length) return `Ещё ищем репосты: ${busy.map((p) => p.name).join(', ')}`;
-  const { take } = planPool(room.players, room.settings.perPlayer);
-  if (take.size === 0) return 'Ни у кого нет репостов';
+  const { take } = planPool(room.players, room.settings.perPlayer, poolOptions(room));
+  if (take.size === 0) {
+    const what = { reposts: 'репостов', likes: 'лайков', both: 'репостов и лайков' }[room.settings.source];
+    const anyUsed = room.players.some((p) => playablePosts(p, { source: room.settings.source }).length > 0);
+    const all = { reposts: 'репосты', likes: 'лайки', both: 'репосты и лайки' }[room.settings.source];
+    return anyUsed ? `Все ${all} уже были в прошлых партиях. Обновите поиск или смените режим` : `Ни у кого нет ${what}`;
+  }
   return null;
 }
 
@@ -205,6 +270,8 @@ export function startGame(room: Room, now: number, rng: Rng): void {
 
 function beginRound(room: Room, index: number, now: number): void {
   room.phase = 'round';
+  const shown = room.pool[index]?.post.id;
+  if (shown && !room.used.includes(shown)) room.used.push(shown);
   room.round = {
     index,
     startedAt: now,
@@ -323,6 +390,16 @@ export function togglePause(room: Room, now: number): void {
 export function endGame(room: Room): void {
   room.phase = 'podium';
   room.round = null;
+}
+
+/** С подиума в лобби: игроки, их посты и настройки остаются, очки обнуляются. */
+export function playAgain(room: Room): void {
+  if (room.phase !== 'podium') throw new GameError('Сначала доиграйте партию');
+  room.phase = 'lobby';
+  room.round = null;
+  room.pool = [];
+  room.gameNo += 1;
+  for (const p of room.players) p.score = 0;
 }
 
 /** Таймер снаружи: что должно случиться к моменту `now`. */

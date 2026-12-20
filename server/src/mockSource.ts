@@ -1,7 +1,8 @@
 // Источник-заглушка для проверки игры без TikTok: `SCRAPER=mock`.
-// Ник определяет результат: `private…`, `empty…`, `captcha…`, `few…` — соответствующие случаи;
+// Ник определяет результат: `private…`, `empty…`, `captcha…`, `few…` — соответствующие случаи,
+// `nolikes…` — лайки скрыты, `onlylikes…` — скрыты репосты;
 // в нике есть `video` — первый пост будет настоящим видео TikTok;
-// остальные получают 6 постов: из демо-набора настоящих видео (data/cache/demo.json, `uv run demo.py`),
+// остальные получают 6 репостов и 4 лайка: из демо-набора настоящих видео (data/cache/demo.json, `uv run demo.py`),
 // а если его нет — фото-карусели с картинками-заглушками.
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -86,11 +87,24 @@ export class MockSource implements RepostSource {
 
   async getReposts(nick: string): Promise<ScrapeResult> {
     await new Promise((r) => setTimeout(r, this.delayMs + (hash(nick) % 1500)));
-    if (nick.startsWith('private')) return { status: 'private', posts: [], error: 'reposts_hidden', tookMs: 1 };
-    if (nick.startsWith('empty')) return { status: 'empty', posts: [], tookMs: 1 };
+    if (nick.startsWith('private'))
+      return { status: 'private', posts: [], error: 'reposts_hidden', tookMs: 1, sources: { reposts: 'private', likes: 'private' } };
+    if (nick.startsWith('empty')) return { status: 'empty', posts: [], tookMs: 1, sources: { reposts: 'empty', likes: 'empty' } };
     if (nick.startsWith('captcha')) return { status: 'captcha', posts: [], error: 'captcha', tookMs: 1 };
-    const n = nick.startsWith('few') ? 2 : 6;
-    return { status: 'ok', posts: this.demoPosts(nick, n) ?? mockPosts(nick, n), tookMs: 1 };
+    const few = nick.startsWith('few');
+    const nReposts = nick.startsWith('onlylikes') ? 0 : few ? 2 : 6;
+    const nLikes = nick.startsWith('nolikes') || few ? 0 : 4;
+    const all = this.demoPosts(nick, 10) ?? mockPosts(nick, 10);
+    const posts: Post[] = [
+      ...all.slice(0, nReposts).map((p) => ({ ...p, kind: 'repost' as const })),
+      ...all.slice(6, 6 + nLikes).map((p) => ({ ...p, kind: 'like' as const })),
+    ];
+    return {
+      status: 'ok',
+      posts,
+      tookMs: 1,
+      sources: { reposts: nReposts ? 'ok' : 'private', likes: nick.startsWith('nolikes') ? 'private' : 'ok' },
+    };
   }
 }
 

@@ -1,6 +1,6 @@
 import pytest
 
-from repost.models import Post, ScrapeResult, Stats, UserInfo, normalize_username
+from repost.models import Post, ScrapeResult, Stats, UserInfo, combine_sources, normalize_username
 
 
 @pytest.mark.parametrize(
@@ -44,6 +44,7 @@ def test_photo_post_to_dict_hides_source_urls():
     assert p.to_dict() == {
         "id": "1",
         "type": "photo",
+        "kind": "repost",
         "images": ["media/1/1.jpg"],
         "audio": "media/1/audio.mp3",
         "authorUniqueId": "a",
@@ -72,6 +73,7 @@ def test_video_post_defaults():
     )
     d = p.to_dict()
     assert d["images"] == [] and d["audio"] is None
+    assert d["kind"] == "repost"
 
 
 def test_result_to_dict():
@@ -85,8 +87,25 @@ def test_result_to_dict():
     )
     assert r.to_dict() == {
         "status": "private",
+        "sources": {},
         "user": {"uniqueId": "n", "nickname": "N", "avatar": "av"},
         "videos": [],
         "tookMs": 5,
         "error": "account_private",
     }
+
+
+@pytest.mark.parametrize(
+    "sources,expected",
+    [
+        ({"reposts": "ok", "likes": "private"}, "ok"),
+        ({"reposts": "private", "likes": "ok"}, "ok"),
+        ({"reposts": "private", "likes": "private"}, "private"),
+        ({"reposts": "empty", "likes": "private"}, "empty"),
+        ({"reposts": "captcha", "likes": "private"}, "captcha"),
+        ({"reposts": "error", "likes": "private"}, "error"),
+        ({}, "error"),
+    ],
+)
+def test_combine_sources(sources, expected):
+    assert combine_sources(sources) == expected

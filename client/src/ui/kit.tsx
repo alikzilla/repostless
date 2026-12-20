@@ -48,6 +48,11 @@ export function RepostIcon({ size = 18, ...p }: IconProps) {
   );
 }
 
+/** Репост или лайк: значок для плашки «??? репостнул(а)» / «??? лайкнул(а)». */
+export function KindIcon({ kind, size = 16 }: { kind: 'repost' | 'like' | undefined; size?: number }) {
+  return kind === 'like' ? <HeartIcon size={size} /> : <RepostIcon size={size} />;
+}
+
 export function MusicNote({ size = 16, ...p }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" {...p}>

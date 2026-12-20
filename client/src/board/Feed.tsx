@@ -1,15 +1,15 @@
 // Лента на доске: вертикальный пост по центру, колонка справа, подпись снизу, свайп между раундами.
 
 import { useEffect, useRef, useState } from 'react';
-import type { Post } from '@rg/shared';
+import { KIND_VERB, type Post } from '@rg/shared';
 import {
   Avatar,
   BookmarkIcon,
   CommentIcon,
   HeartIcon,
+  KindIcon,
   MusicNote,
   PlusBadge,
-  RepostIcon,
   ShareIcon,
   compact,
 } from '../ui/kit';
@@ -206,7 +206,7 @@ export interface SlideProps {
   post: Post;
   active: boolean;
   soundOn: boolean;
-  /** null — «???», иначе имя репостнувшего. */
+  /** null — «???», иначе имя владельца поста. */
   revealName: string | null;
   onPlaying: () => void;
   onError: (msg: string) => void;
@@ -263,8 +263,8 @@ export function FeedSlide({ post, active, soundOn, revealName, onPlaying, onErro
               revealName ? 'pop-in bg-brand text-white' : 'bg-white/20 text-white backdrop-blur'
             }`}
           >
-            <RepostIcon size={15} />
-            {revealName ? `${revealName} репостнул(а)` : '??? репостнул(а)'}
+            <KindIcon kind={post.kind} size={15} />
+            {`${revealName ?? '???'} ${KIND_VERB[post.kind ?? 'repost']}`}
           </div>
           <div className="text-shadow text-[17px] font-bold">{author}</div>
           {post.desc && <p className="text-shadow line-clamp-2 text-[15px] leading-snug">{post.desc}</p>}

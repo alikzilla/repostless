@@ -1,4 +1,4 @@
-// Источник репостов. Игра работает только с интерфейсом RepostSource:
+// Источник репостов и лайков. Игра работает только с интерфейсом RepostSource:
 // сейчас это Python-скрапер на этом ноутбуке, потом можно подставить Apify.
 
 import { spawn } from 'node:child_process';
@@ -6,11 +6,16 @@ import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Post, ScrapeStatus } from '@rg/shared';
 
+export type SourceStatus = Exclude<ScrapeStatus, 'queued' | 'running'>;
+
 export interface ScrapeResult {
-  status: Exclude<ScrapeStatus, 'queued' | 'running'>;
+  status: SourceStatus;
+  /** Репосты и лайки вместе; у каждого поста `kind`. */
   posts: Post[];
   error?: string;
   tookMs: number;
+  /** Итог по каждой вкладке профиля. */
+  sources?: { reposts?: SourceStatus; likes?: SourceStatus };
 }
 
 export interface RepostSource {
@@ -25,8 +30,8 @@ export class PythonSource implements RepostSource {
   getReposts(nick: string, { headful }: { headful: boolean }): Promise<ScrapeResult> {
     const args = ['run', 'scrape.py', '--user', nick, '--count', '30'];
     if (headful) args.push('--headful');
-    // С окном человек решает капчу: даём больше времени.
-    const timeoutMs = headful ? 240_000 : 90_000;
+    // Две вкладки (репосты и лайки); с окном человек ещё и решает капчу.
+    const timeoutMs = headful ? 300_000 : 150_000;
     return new Promise((resolve) => {
       const started = Date.now();
       const child = spawn('uv', args, { cwd: this.scraperDir, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -51,6 +56,7 @@ export class PythonSource implements RepostSource {
             posts: (json.videos ?? []) as Post[],
             error: json.error ?? undefined,
             tookMs: json.tookMs ?? Date.now() - started,
+            sources: json.sources ?? undefined,
           });
         } catch {
           resolve({
@@ -122,7 +128,8 @@ export class ScrapeService {
   ) {}
 
   private cacheFile(nick: string) {
-    return path.join(this.cacheDir, `${nick.replace(/[^a-z0-9._-]/gi, '_')}.json`);
+    // v2: в кэше репосты и лайки вместе; старые файлы (только репосты) не подхватываем.
+    return path.join(this.cacheDir, `${nick.replace(/[^a-z0-9._-]/gi, '_')}.v2.json`);
   }
 
   async cached(nick: string): Promise<ScrapeResult | null> {

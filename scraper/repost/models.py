@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 PostType = Literal["video", "photo"]
+PostKind = Literal["repost", "like"]
 Status = Literal["ok", "private", "not_found", "empty", "captcha", "error"]
 
 _PROFILE_URL = re.compile(r"tiktok\.com/@([^/?#\s]+)", re.IGNORECASE)
@@ -68,11 +69,14 @@ class Post:
     # Скачанное медиа фото-поста, пути относительно media root.
     images: list[str] = field(default_factory=list)
     audio: str | None = None
+    # Откуда пост у пользователя: репостнул или лайкнул.
+    kind: PostKind = "repost"
 
     def to_dict(self) -> dict:
         return {
             "id": self.id,
             "type": self.type,
+            "kind": self.kind,
             "images": list(self.images),
             "audio": self.audio,
             "authorUniqueId": self.author_unique_id,
@@ -95,12 +99,30 @@ class ScrapeResult:
     error: str | None = None
     # Сколько фото-постов выкинуто из-за нескачанных картинок (для отчёта, не для игры).
     dropped: int = 0
+    # Итог по каждой вкладке: {"reposts": "ok", "likes": "private"}.
+    sources: dict[str, Status] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
             "status": self.status,
+            "sources": dict(self.sources),
             "user": self.user.to_dict() if self.user else None,
             "videos": [p.to_dict() for p in self.posts],
             "tookMs": self.took_ms,
             "error": self.error,
         }
+
+
+def combine_sources(sources: dict[str, Status]) -> Status:
+    """Общий итог по вкладкам: хоть одна дала посты — ok; иначе самое понятное объяснение."""
+    values = list(sources.values())
+    if not values:
+        return "error"
+    for status in ("ok", "captcha", "not_found"):
+        if status in values:
+            return status
+    if all(v == "private" for v in values):
+        return "private"
+    if all(v in ("private", "empty") for v in values):
+        return "empty"
+    return "error"
