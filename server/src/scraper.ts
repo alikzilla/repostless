@@ -1,0 +1,197 @@
+// Источник репостов. Игра работает только с интерфейсом RepostSource:
+// сейчас это Python-скрапер на этом ноутбуке, потом можно подставить Apify.
+
+import { spawn } from 'node:child_process';
+import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import path from 'node:path';
+import type { Post, ScrapeStatus } from '@rg/shared';
+
+export interface ScrapeResult {
+  status: Exclude<ScrapeStatus, 'queued' | 'running'>;
+  posts: Post[];
+  error?: string;
+  tookMs: number;
+}
+
+export interface RepostSource {
+  getReposts(nick: string, opts: { headful: boolean }): Promise<ScrapeResult>;
+}
+
+const log = (...a: unknown[]) => console.log('[scraper]', ...a);
+
+export class PythonSource implements RepostSource {
+  constructor(private scraperDir: string) {}
+
+  getReposts(nick: string, { headful }: { headful: boolean }): Promise<ScrapeResult> {
+    const args = ['run', 'scrape.py', '--user', nick, '--count', '30'];
+    if (headful) args.push('--headful');
+    // С окном человек решает капчу: даём больше времени.
+    const timeoutMs = headful ? 240_000 : 90_000;
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const child = spawn('uv', args, { cwd: this.scraperDir, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      let err = '';
+      const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+      child.stdout.on('data', (d) => (out += d));
+      child.stderr.on('data', (d) => {
+        err += d;
+        for (const line of String(d).split('\n')) if (line.trim()) log(`@${nick}:`, line.trim());
+      });
+      child.on('error', (e) => {
+        clearTimeout(timer);
+        resolve({ status: 'error', posts: [], error: `spawn: ${e.message}`, tookMs: Date.now() - started });
+      });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        try {
+          const json = JSON.parse(out.trim().split('\n').pop() ?? '');
+          resolve({
+            status: json.status,
+            posts: (json.videos ?? []) as Post[],
+            error: json.error ?? undefined,
+            tookMs: json.tookMs ?? Date.now() - started,
+          });
+        } catch {
+          resolve({
+            status: 'error',
+            posts: [],
+            error: code === null ? 'timeout' : `exit ${code}: ${err.slice(-200)}`,
+            tookMs: Date.now() - started,
+          });
+        }
+      });
+    });
+  }
+}
+
+/** Проверка, что видео встраивается: oEmbed TikTok. Фото-посты показываем сами. */
+export async function embeddable(post: Post, fetchFn: typeof fetch = fetch): Promise<boolean> {
+  if (post.type === 'photo') return post.images.length > 0;
+  const url = `https://www.tiktok.com/oembed?url=${encodeURIComponent(
+    `https://www.tiktok.com/@${post.authorUniqueId}/video/${post.id}`,
+  )}`;
+  try {
+    const res = await fetchFn(url, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return false;
+    const json = (await res.json()) as { html?: string };
+    return typeof json.html === 'string';
+  } catch {
+    // Сеть моргнула: лучше оставить видео, на доске есть «Пропустить».
+    return true;
+  }
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let i = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (i < items.length) {
+        const idx = i++;
+        out[idx] = await fn(items[idx]!);
+      }
+    }),
+  );
+  return out;
+}
+
+export async function filterEmbeddable(posts: Post[], fetchFn: typeof fetch = fetch): Promise<Post[]> {
+  const ok = await mapLimit(posts, 4, (p) => embeddable(p, fetchFn));
+  return posts.filter((_, i) => ok[i]);
+}
+
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+interface CacheEntry {
+  savedAt: number;
+  result: ScrapeResult;
+}
+
+/** Очередь (не больше 3 процессов), кэш на 6 часов, отсев невстраиваемых. */
+export class ScrapeService {
+  private running = 0;
+  private queue: (() => void)[] = [];
+  private inflight = new Map<string, Promise<ScrapeResult>>();
+
+  constructor(
+    private source: RepostSource,
+    private cacheDir: string,
+    private checkEmbeds = true,
+    private concurrency = 3,
+  ) {}
+
+  private cacheFile(nick: string) {
+    return path.join(this.cacheDir, `${nick.replace(/[^a-z0-9._-]/gi, '_')}.json`);
+  }
+
+  async cached(nick: string): Promise<ScrapeResult | null> {
+    try {
+      const entry = JSON.parse(await readFile(this.cacheFile(nick), 'utf8')) as CacheEntry;
+      if (Date.now() - entry.savedAt < CACHE_TTL_MS) return entry.result;
+    } catch {
+      /* нет кэша */
+    }
+    return null;
+  }
+
+  async dropCache(nick: string) {
+    await rm(this.cacheFile(nick), { force: true });
+  }
+
+  /** `onStart` зовётся, когда очередь дошла до ника и процесс запущен. */
+  get(nick: string, opts: { fresh?: boolean; headful?: boolean; onStart?: () => void } = {}): Promise<ScrapeResult> {
+    const key = nick;
+    const existing = this.inflight.get(key);
+    if (existing && !opts.headful) return existing;
+    const p = (async () => {
+      if (opts.fresh || opts.headful) await this.dropCache(nick);
+      else {
+        const hit = await this.cached(nick);
+        if (hit) return hit;
+      }
+      await this.slot();
+      opts.onStart?.();
+      try {
+        const raw = await this.source.getReposts(nick, { headful: !!opts.headful });
+        const result =
+          raw.status === 'ok' && this.checkEmbeds
+            ? await (async () => {
+                const posts = await filterEmbeddable(raw.posts);
+                return posts.length ? { ...raw, posts } : { ...raw, status: 'empty' as const, posts };
+              })()
+            : raw;
+        if (result.status === 'ok' || result.status === 'empty' || result.status === 'private' || result.status === 'not_found') {
+          await mkdir(this.cacheDir, { recursive: true });
+          await writeFile(this.cacheFile(nick), JSON.stringify({ savedAt: Date.now(), result } satisfies CacheEntry));
+        }
+        return result;
+      } finally {
+        this.release();
+      }
+    })();
+    this.inflight.set(key, p);
+    void p.finally(() => {
+      if (this.inflight.get(key) === p) this.inflight.delete(key);
+    });
+    return p;
+  }
+
+  private slot(): Promise<void> {
+    if (this.running < this.concurrency) {
+      this.running++;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) =>
+      this.queue.push(() => {
+        this.running++;
+        resolve();
+      }),
+    );
+  }
+
+  private release() {
+    this.running--;
+    this.queue.shift()?.();
+  }
+}

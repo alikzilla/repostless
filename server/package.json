@@ -1,0 +1,5 @@
+{
+  "name": "@rg/server", "version": "0.1.0", "private": true, "type": "module",
+  "dependencies": { "@rg/shared": "*", "express": "^5.1.0", "socket.io": "^4.8.1", "qrcode-terminal": "^0.12.0" },
+  "devDependencies": { "@types/express": "^5.0.0" }
+}
