@@ -1,8 +1,10 @@
 // Источник-заглушка для проверки игры без TikTok: `SCRAPER=mock`.
 // Ник определяет результат: `private…`, `empty…`, `captcha…`, `few…` — соответствующие случаи;
 // в нике есть `video` — первый пост будет настоящим видео TikTok;
-// остальные получают 6 постов (в основном фото-карусели с картинками-заглушками).
+// остальные получают 6 постов: из демо-набора настоящих видео (data/cache/demo.json, `uv run demo.py`),
+// а если его нет — фото-карусели с картинками-заглушками.
 
+import { existsSync, readFileSync } from 'node:fs';
 import type { Post } from '@rg/shared';
 import type { RepostSource, ScrapeResult } from './scraper.js';
 
@@ -52,15 +54,43 @@ export function mockPosts(nick: string, n: number): Post[] {
 }
 
 export class MockSource implements RepostSource {
-  constructor(private delayMs = 1500) {}
+  private demo: Post[] | null = null;
+  private assigned = new Map<string, number>();
+
+  /** `demoFile` — набор настоящих публичных видео из `scraper/demo.py`; без него — картинки-заглушки. */
+  constructor(
+    private delayMs = 1500,
+    demoFile?: string,
+  ) {
+    if (demoFile && existsSync(demoFile)) {
+      try {
+        this.demo = JSON.parse(readFileSync(demoFile, 'utf8')) as Post[];
+        console.log(`[mock] демо-набор: ${this.demo.length} настоящих постов TikTok`);
+      } catch {
+        this.demo = null;
+      }
+    }
+  }
+
+  /** Каждому нику — свой кусок демо-набора, без пересечений с другими. */
+  private demoPosts(nick: string, n: number): Post[] | null {
+    if (!this.demo?.length) return null;
+    let slot = this.assigned.get(nick);
+    if (slot === undefined) {
+      slot = this.assigned.size;
+      this.assigned.set(nick, slot);
+    }
+    const start = (slot * n) % this.demo.length;
+    return Array.from({ length: n }, (_, i) => this.demo![(start + i) % this.demo!.length]!);
+  }
 
   async getReposts(nick: string): Promise<ScrapeResult> {
     await new Promise((r) => setTimeout(r, this.delayMs + (hash(nick) % 1500)));
     if (nick.startsWith('private')) return { status: 'private', posts: [], error: 'reposts_hidden', tookMs: 1 };
     if (nick.startsWith('empty')) return { status: 'empty', posts: [], tookMs: 1 };
     if (nick.startsWith('captcha')) return { status: 'captcha', posts: [], error: 'captcha', tookMs: 1 };
-    if (nick.startsWith('few')) return { status: 'ok', posts: mockPosts(nick, 2), tookMs: 1 };
-    return { status: 'ok', posts: mockPosts(nick, 6), tookMs: 1 };
+    const n = nick.startsWith('few') ? 2 : 6;
+    return { status: 'ok', posts: this.demoPosts(nick, n) ?? mockPosts(nick, n), tookMs: 1 };
   }
 }
 

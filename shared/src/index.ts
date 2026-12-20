@@ -107,6 +107,8 @@ export interface HostView extends Omit<BoardView, 'role'> {
   role: 'host';
   canStart: boolean;
   startHint: string | null;
+  /** Сервер запущен с заглушкой вместо скрапера. */
+  mock: boolean;
 }
 
 export interface PlayerRound {
@@ -153,7 +155,9 @@ export type HostAction =
   | { type: 'revealNow' }
   | { type: 'pause' }
   | { type: 'skip' }
-  | { type: 'end' };
+  | { type: 'end' }
+  /** Только в режиме заглушки: тестовые игроки, которые голосуют сами. */
+  | { type: 'addBots' };
 
 // ─── Сокет-события ─────────────────────────────────────────────────
 

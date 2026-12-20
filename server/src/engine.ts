@@ -22,6 +22,8 @@ export interface Player {
   posts: Post[];
   includeFew: boolean;
   joinedAt: number;
+  /** Тестовый игрок заглушки: голосует сам. */
+  bot?: boolean;
 }
 
 export interface PoolItem {

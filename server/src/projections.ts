@@ -71,10 +71,10 @@ export function boardView(room: Room): BoardView {
   };
 }
 
-export function hostView(room: Room): HostView {
+export function hostView(room: Room, mock = false): HostView {
   const why = room.phase === 'lobby' ? startCheck(room) : null;
   const { role: _role, ...rest } = boardView(room);
-  return { ...rest, role: 'host', canStart: room.phase === 'lobby' && why === null, startHint: why };
+  return { ...rest, role: 'host', canStart: room.phase === 'lobby' && why === null, startHint: why, mock };
 }
 
 export function playerView(room: Room, playerId: string): PlayerView | null {

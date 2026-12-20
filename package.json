@@ -2,7 +2,11 @@
   "name": "repost-guessr",
   "private": true,
   "type": "module",
-  "workspaces": ["shared", "server", "client"],
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
   "scripts": {
     "dev": "concurrently -n server,client -c cyan,magenta \"npm:dev:server\" \"npm:dev:client\"",
     "dev:server": "tsx watch server/src/index.ts",
@@ -12,7 +16,9 @@
     "start": "npm run build && tsx server/src/index.ts",
     "start:mock": "npm run build && SCRAPER=mock tsx server/src/index.ts",
     "typecheck": "tsc --noEmit -p shared && tsc --noEmit -p server && tsc --noEmit -p client",
-    "test": "vitest run"
+    "test": "vitest run",
+    "demo:data": "cd scraper && uv run demo.py",
+    "demo": "test -f data/cache/demo.json || npm run demo:data; npm run start:mock"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

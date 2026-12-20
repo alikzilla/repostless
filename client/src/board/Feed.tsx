@@ -115,9 +115,10 @@ function VideoMedia({
       allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
       // Плеер всё равно рисует свою шапку с автором и колонку лайков (параметры их не прячут).
       // Делаем iframe шире и выше кадра: колонка уезжает в боковую полосу, шапка — выше кадра,
+      // плашки снизу (например «AI-generated») — ниже,
       // а наружу видно только само видео. Проверено спайком (public/spike.html).
       className="absolute border-0"
-      style={{ height: '112%', top: '-12%', width: '177.8%', left: '-38.9%' }}
+      style={{ height: '120%', top: '-12%', width: '200%', left: '-50%' }}
     />
   );
 }

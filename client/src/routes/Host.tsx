@@ -192,6 +192,15 @@ function LobbyControls({ view, act }: { view: HostView; act: (a: HostAction) => 
             );
           })}
         </ul>
+        {view.mock && view.players.length < 8 && (
+          <button
+            type="button"
+            onClick={() => act({ type: 'addBots' })}
+            className="mt-3 w-full rounded-2xl border-2 border-dashed border-line py-3 font-semibold text-dim hover:border-white/40 hover:text-white"
+          >
+            + Добавить тестовых игроков (голосуют сами)
+          </button>
+        )}
         {view.players.some((p) => p.scrape.status === 'captcha') && (
           <p className="mt-3 text-sm text-dim">
             «Решить капчу» откроет окно браузера на этом ноутбуке. Решите пазл, дальше скрапер всё сделает сам.

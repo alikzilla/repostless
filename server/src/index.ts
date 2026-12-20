@@ -1,6 +1,7 @@
 // Сервер игры: Express (статика клиента и медиа) + Socket.io (комнаты).
 // Работает на ноутбуке ведущего: скрапер ходит в TikTok с домашнего IP.
 
+import { rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
@@ -35,8 +36,11 @@ const dist = path.join(ROOT, 'client/dist');
 app.use(express.static(dist));
 app.get(/^\/(host|board|join|play)?$/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
 
+// Заглушка раздаёт демо-посты по порядку входа: старый кэш после перезапуска дал бы пересечения.
+if (MOCK) rmSync(path.join(DATA, 'cache-mock'), { recursive: true, force: true });
+
 const scraper = new ScrapeService(
-  MOCK ? new MockSource() : new PythonSource(path.join(ROOT, 'scraper')),
+  MOCK ? new MockSource(1500, path.join(DATA, 'cache', 'demo.json')) : new PythonSource(path.join(ROOT, 'scraper')),
   path.join(DATA, MOCK ? 'cache-mock' : 'cache'),
   !MOCK,
 );
@@ -52,7 +56,8 @@ const manager = new RoomManager(
     },
   },
   scraper,
-  path.join(DATA, 'rooms'),
+  path.join(DATA, MOCK ? 'rooms-mock' : 'rooms'),
+  MOCK,
 );
 
 function lanAddress(): string {

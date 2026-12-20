@@ -43,6 +43,7 @@ export class RoomRuntime {
 
   afterChange(): void {
     this.schedule();
+    this.botsVote();
     this.scheduleSave();
     this.broadcast();
   }
@@ -66,11 +67,53 @@ export class RoomRuntime {
   broadcast(): void {
     const { outbox } = this.mgr;
     outbox.toBoard(this.room.code, boardView(this.room));
-    outbox.toHost(this.room.code, hostView(this.room));
+    outbox.toHost(this.room.code, hostView(this.room, this.mgr.mock));
     for (const p of this.room.players) {
       const v = playerView(this.room, p.id);
       if (v) outbox.toPlayer(this.room.code, p.id, v);
     }
+  }
+
+  private botTimers = new Set<string>();
+
+  /** Тестовые игроки голосуют сами через 2–12 секунд после открытия голосования. */
+  private botsVote() {
+    const room = this.room;
+    const r = room.round;
+    if (room.phase !== 'round' || !r || r.voteOpenAt === null || r.pausedRemaining !== null) return;
+    for (const bot of room.players.filter((p) => p.bot && !r.votes[p.id])) {
+      const key = `${r.index}:${bot.id}`;
+      if (this.botTimers.has(key)) continue;
+      this.botTimers.add(key);
+      setTimeout(() => {
+        const cur = this.room.round;
+        if (this.room.phase !== 'round' || !cur || cur.index !== r.index || cur.votes[bot.id] || cur.pausedRemaining !== null) return;
+        const targets = this.room.players.filter((p) => p.id !== bot.id);
+        const target = targets[Math.floor(Math.random() * targets.length)];
+        if (!target) return;
+        try {
+          this.mutate((rm, now) => E.vote(rm, bot.id, target.id, now, now));
+        } catch {
+          /* голосование уже закрыто */
+        }
+      }, 2000 + Math.random() * 10_000);
+    }
+  }
+
+  addBots(): void {
+    if (!this.mgr.mock) throw new E.GameError('Тестовые игроки есть только в режиме заглушки');
+    if (this.room.phase !== 'lobby') throw new E.GameError('Только в лобби');
+    const names = ['Аня', 'Боря', 'Вика', 'Гоша', 'Даша'];
+    let added = 0;
+    for (const name of names) {
+      if (added >= 3 || this.room.players.length >= 8) break;
+      if (this.room.players.some((p) => p.name === name)) continue;
+      const p = this.join(name, `bot_${name}`);
+      p.bot = true;
+      p.connected = true;
+      added++;
+    }
+    this.afterChange();
   }
 
   dispose() {
@@ -183,6 +226,9 @@ export class RoomRuntime {
       case 'end':
         E.endGame(room);
         break;
+      case 'addBots':
+        this.addBots();
+        return;
     }
     this.afterChange();
   }
@@ -195,6 +241,7 @@ export class RoomManager {
     public outbox: Outbox & { kick(code: string, playerId: string): void },
     public scraper: ScrapeService,
     private dir: string,
+    public mock = false,
   ) {}
 
   create(): RoomRuntime {
@@ -239,7 +286,7 @@ export class RoomManager {
           await rm(file, { force: true });
           continue;
         }
-        for (const p of room.players) p.connected = false;
+        for (const p of room.players) p.connected = !!p.bot;
         const rt = new RoomRuntime(room, this);
         this.rooms.set(room.code, rt);
         // Прерванный скрап перезапускаем.
