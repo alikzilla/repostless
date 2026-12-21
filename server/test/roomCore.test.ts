@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HostView, PlayerView, Post } from '@rg/shared';
+import * as E from '../src/engine.js';
 import { RoomCore, type Connection, type ConnectionData, type ScrapeRequest } from '../src/room/RoomCore.js';
 
 /** Комната в памяти: соединения — массивы сообщений, время двигаем руками. */
@@ -38,6 +39,10 @@ function world() {
     let id = 0;
     return {
       conn,
+      /** Событие без ответа (как `clock:probe`). */
+      tell(e: string, d: unknown) {
+        core.handle(conn, JSON.stringify({ e, d }));
+      },
       ask(e: string, d: unknown) {
         const i = ++id;
         core.handle(conn, JSON.stringify({ e, d, i }));
@@ -117,6 +122,7 @@ describe('комната по проводу', () => {
     const ownerToken = mineA ? tokenA : tokenB;
     const ownerId = (mineA ? ja : jb).data as { playerId: string };
     const voterId = (mineA ? jb : ja).data as { playerId: string };
+    // Старый клиент шлёт `clientAt` без `reactionMs`: голос принимается по времени прихода.
     expect(voter.ask('player:vote', { code: 'ABCD', token: voterToken, targetId: ownerId.playerId, clientAt: 4_100 }).ok).toBe(true);
     expect(owner.ask('player:vote', { code: 'ABCD', token: ownerToken, targetId: voterId.playerId, clientAt: 4_100 }).ok).toBe(true);
     expect(voter.view<PlayerView>().round!.result!.correct).toBe(true);
@@ -174,5 +180,71 @@ describe('комната по проводу', () => {
     host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'kick', playerId: j.playerId } });
     expect(a.conn.inbox.some((m) => m.e === 'kicked')).toBe(true);
     expect(host.view<HostView>().players).toHaveLength(0);
+  });
+});
+
+describe('честное нажатие', () => {
+  /** Комната на троих, партия начата, голосование открыто. */
+  function opened() {
+    const w = world();
+    const host = w.connect();
+    host.ask('host:attach', { code: 'ABCD', hostToken: 'host' });
+    const names = ['anya', 'borya', 'vika'];
+    const phones = names.map((nick) => {
+      const c = w.connect();
+      const j = c.ask('player:join', { code: 'ABCD', name: nick, nick }).data as { playerId: string; token: string };
+      return { c, ...j, nick };
+    });
+    for (const p of phones) w.core.scrapeDone(p.playerId, p.nick, { status: 'ok', posts: w.posts(p.nick) }, { online: true, mock: false });
+    host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'start' } });
+    w.advance(3_100);
+    const room = w.core.room!;
+    const ownerId = E.currentItem(room)!.ownerIds[0]!;
+    const owner = phones.find((p) => p.playerId === ownerId)!;
+    const voters = phones.filter((p) => p.playerId !== ownerId);
+    return { w, room, owner, voters };
+  }
+
+  /** Замерить пинг соединения: ping → probe через `ms`. */
+  function measure(w: ReturnType<typeof world>, phone: ReturnType<ReturnType<typeof world>['connect']>, ms: number) {
+    const r = phone.ask('clock:ping', {}) as unknown as { t: number; probe: string };
+    w.advance(ms);
+    phone.tell('clock:probe', { probe: r.probe });
+    return r;
+  }
+
+  it('clock:ping отвечает временем и меткой замера, clock:probe пишет пинг', () => {
+    const w = world();
+    const c = w.connect();
+    const r = measure(w, c, 120);
+    expect(typeof r.t).toBe('number');
+    expect(typeof r.probe).toBe('string');
+    expect(c.conn.getData().rtts).toEqual([120]);
+  });
+
+  it('реакция с телефона, сверенная с пингом', () => {
+    const { w, room, owner, voters } = opened();
+    const [x, y] = voters as [(typeof voters)[0], (typeof voters)[0]];
+    measure(w, x.c, 120);
+    measure(w, y.c, 120);
+    const openedAt = room.round!.voteOpenAt!;
+    // Два замера заняли 240 мс; голоса приходят через 3000 мс после открытия.
+    w.advance(3000 - 240);
+    expect(x.c.ask('player:vote', { code: 'ABCD', token: x.token, targetId: owner.playerId, reactionMs: 1000 }).ok).toBe(true);
+    expect(y.c.ask('player:vote', { code: 'ABCD', token: y.token, targetId: owner.playerId, reactionMs: 2900 }).ok).toBe(true);
+    expect(room.round!.votes[x.playerId]!.at).toBe(openedAt + 2780);
+    expect(room.round!.votes[y.playerId]!.at).toBe(openedAt + 2900);
+    owner.c.ask('player:vote', { code: 'ABCD', token: owner.token, targetId: x.playerId, reactionMs: 500 });
+    const timerMs = room.settings.timerSec * 1000;
+    expect(room.round!.gains[x.playerId]).toBe(E.scoreFor(openedAt + 2780, openedAt, timerMs));
+  });
+
+  it('голос, когда кнопки не горели, отклоняется', () => {
+    const { owner, voters } = opened();
+    const x = voters[0]!;
+    expect(x.c.ask('player:vote', { code: 'ABCD', token: x.token, targetId: owner.playerId, reactionMs: null })).toEqual({
+      ok: false,
+      error: 'Голосование ещё не открыто',
+    });
   });
 });

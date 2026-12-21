@@ -243,7 +243,10 @@ export interface AgentInfo {
 export type Ack<T> = (res: { ok: true; data: T } | { ok: false; error: string }) => void;
 
 export interface ClientToServer {
-  'clock:ping': (cb: (serverNow: number) => void) => void;
+  /** Ответ: серверное время и метка замера; телефон сразу шлёт её обратно в `clock:probe`. */
+  'clock:ping': (cb: (r: { t: number; probe: string }) => void) => void;
+  /** Замыкает замер пинга: по нему сервер сверяет время реакции. Без ответа. */
+  'clock:probe': (p: { probe: string }) => void;
   'host:create': (cb: Ack<{ code: string; hostToken: string }>) => void;
   'host:attach': (p: { code: string; hostToken: string }, cb: Ack<null>) => void;
   'host:action': (p: { code: string; hostToken: string; action: HostAction }, cb: Ack<null>) => void;
@@ -254,7 +257,8 @@ export interface ClientToServer {
     cb: Ack<{ playerId: string; token: string }>,
   ) => void;
   'player:rejoin': (p: { code: string; token: string }, cb: Ack<{ playerId: string }>) => void;
-  'player:vote': (p: { code: string; token: string; targetId: string; clientAt: number }, cb: Ack<null>) => void;
+  /** `reactionMs` — сколько кнопки горели на телефоне до нажатия; null — не горели. */
+  'player:vote': (p: { code: string; token: string; targetId: string; reactionMs: number | null }, cb: Ack<null>) => void;
 }
 
 export interface ServerToClient {

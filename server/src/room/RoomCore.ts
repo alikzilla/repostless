@@ -13,6 +13,7 @@ import {
 } from '@rg/shared';
 import * as E from '../engine.js';
 import { boardView, hostView, playerView } from '../projections.js';
+import { adjustVoteTime, RTT_SAMPLES, rttOf } from '../timing.js';
 
 export type Role = 'host' | 'board' | 'player';
 
@@ -20,7 +21,14 @@ export type Role = 'host' | 'board' | 'player';
 export interface ConnectionData {
   role: Role | null;
   playerId: string | null;
+  /** Незакрытые замеры пинга: метка → когда сервер ответил на `clock:ping`. */
+  probes?: Record<string, number>;
+  /** Последние замеры пинга до этого соединения, мс. */
+  rtts?: number[];
 }
+
+/** Сколько незакрытых замеров держим: телефон, который не отвечает, не раздувает память. */
+const MAX_PENDING_PROBES = 4;
 
 export interface Connection {
   send(message: string): void;
@@ -85,6 +93,7 @@ export class RoomCore {
   room: StoredRoom | null = null;
   /** Последнее, что известно о ноутбуке ведущего. */
   agent: AgentInfo = { online: false, mock: false };
+  private probeSeq = 0;
 
   constructor(private readonly ports: RoomPorts) {}
 
@@ -118,7 +127,24 @@ export class RoomCore {
     const d = (req.d ?? {}) as Record<string, unknown>;
 
     if (req.e === 'clock:ping') {
-      ack?.(this.ports.now());
+      const now = this.ports.now();
+      const probe = `${now}-${++this.probeSeq}`;
+      const data = conn.getData();
+      const probes = { ...(data.probes ?? {}), [probe]: now };
+      const keys = Object.keys(probes);
+      for (const k of keys.slice(0, Math.max(0, keys.length - MAX_PENDING_PROBES))) delete probes[k];
+      conn.setData({ ...data, probes });
+      ack?.({ t: now, probe });
+      return;
+    }
+    if (req.e === 'clock:probe') {
+      const data = conn.getData();
+      const probe = String(d['probe'] ?? '');
+      const sentAt = data.probes?.[probe];
+      if (sentAt === undefined) return;
+      const { [probe]: _done, ...probes } = data.probes!;
+      const rtts = [...(data.rtts ?? []), this.ports.now() - sentAt].slice(-RTT_SAMPLES);
+      conn.setData({ ...data, probes, rtts });
       return;
     }
 
@@ -142,7 +168,7 @@ export class RoomCore {
       case 'host:attach': {
         const room = this.requireRoom(d['code']);
         if (d['hostToken'] !== room.hostToken) throw new E.GameError('Нет доступа ведущего');
-        conn.setData({ role: 'host', playerId: null });
+        conn.setData({ ...conn.getData(), role: 'host', playerId: null });
         this.sendView(conn);
         return null;
       }
@@ -154,7 +180,7 @@ export class RoomCore {
       }
       case 'board:attach': {
         this.requireRoom(d['code']);
-        conn.setData({ role: 'board', playerId: null });
+        conn.setData({ ...conn.getData(), role: 'board', playerId: null });
         this.sendView(conn);
         return null;
       }
@@ -182,8 +208,16 @@ export class RoomCore {
         const p = room.players.find((x) => x.token === d['token']);
         if (!p) throw new E.GameError('Игрок не найден');
         const targetId = String(d['targetId'] ?? '');
-        const clientAt = Number(d['clientAt']);
-        this.mutate((r, now) => E.vote(r, p.id, targetId, Number.isFinite(clientAt) ? clientAt : now, now));
+        const rttMs = rttOf(conn.getData().rtts ?? []);
+        const reactionMs = d['reactionMs'] as number | null | undefined;
+        this.mutate((r, now) => {
+          const openedAt = r.round?.voteOpenAt;
+          // Голосование ещё не открыто или пауза — ошибку даст движок.
+          if (openedAt === null || openedAt === undefined) return E.vote(r, p.id, targetId, now, now);
+          const at = adjustVoteTime({ reactionMs, openedAt, receivedAt: now, rttMs });
+          if (at === 'early') throw new E.GameError('Голосование ещё не открыто');
+          E.vote(r, p.id, targetId, at, now);
+        });
         return null;
       }
       default:
@@ -193,7 +227,7 @@ export class RoomCore {
 
   private bindPlayer(conn: Connection, playerId: string): void {
     const before = conn.getData();
-    conn.setData({ role: 'player', playerId });
+    conn.setData({ ...before, role: 'player', playerId });
     // Соединение раньше принадлежало другому игроку: тот, возможно, отвалился.
     if (before.role === 'player' && before.playerId && before.playerId !== playerId) this.markGone(before.playerId);
     this.mutate((room, now) => E.setConnected(room, playerId, true, now));
