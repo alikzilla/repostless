@@ -11,3 +11,7 @@ client/dist/
 .env
 .wrangler/
 .dev.vars
+
+# Экспорт cookies для `scrape.py --import-cookies`: это вход в TikTok, в git ему нельзя.
+*cookies*.json
+*cookies*.txt

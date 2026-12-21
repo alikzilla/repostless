@@ -13,6 +13,7 @@ from playwright.sync_api import Page, Response, sync_playwright
 from .media import attach_photo_media
 from .models import Post, ScrapeResult, UserInfo, combine_sources, normalize_username
 from .parse import classify_profile_html, merge_posts, parse_item_list
+from .session import hidden_tab_status, is_logged_in, parse_cookie_file
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 DEFAULT_MEDIA_ROOT = DATA_DIR / "cache"
@@ -54,6 +55,10 @@ PROFILE_WAIT_MS = 20000
 TAB_OR_CAPTCHA_WAIT_S = 15
 CAPTCHA_WAIT_S = 120
 IDLE_SCROLLS_TO_STOP = 3
+TAB_BUDGET_S = 40
+# Вход по QR из приложения TikTok: без кодов из SMS и почты, на которые TikTok ставит лимит попыток.
+LOGIN_URL = "https://www.tiktok.com/login/qrcode"
+LOGIN_WAIT_S = 600
 
 
 def log(message: str) -> None:
@@ -125,13 +130,126 @@ def wait_tab_or_captcha(page: Page, headful: bool, source: str, wait_s: float = 
     return None, detect_captcha(page)
 
 
+def _open_profile(pw, headful: bool):
+    BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    return pw.chromium.launch_persistent_context(
+        str(BROWSER_PROFILE_DIR),
+        # Тот же полный Chromium и без окна: у headless shell другое шифрование cookies,
+        # и он стирал бы вход и решённую капчу, сохранённые окном (и наоборот).
+        channel="chromium",
+        headless=not headful,
+        locale="en-US",
+        user_agent=USER_AGENT,
+        viewport={"width": 1280, "height": 900},
+    )
+
+
+def _logged_in(context) -> bool:
+    return is_logged_in(context.cookies("https://www.tiktok.com"))
+
+
+def check_login() -> bool:
+    """Есть ли вход в TikTok в профиле браузера скрапера (без захода на сайт)."""
+    with sync_playwright() as pw:
+        context = _open_profile(pw, headful=False)
+        try:
+            return _logged_in(context)
+        finally:
+            context.close()
+
+
+def import_cookies(path: Path) -> bool:
+    """Перенести вход из обычного браузера: файл экспорта cookies → профиль браузера скрапера."""
+    return _store_cookies(parse_cookie_file(path.read_text(encoding="utf-8")))
+
+
+def _clipboard() -> str:
+    import subprocess
+
+    return subprocess.run(["pbpaste"], capture_output=True, text=True, check=False).stdout
+
+
+def import_clipboard(wait_s: int = 300) -> bool:
+    """Ждать, пока в буфер обмена попадёт экспорт cookies TikTok, и перенести его. На диск не пишет."""
+    log("жду cookies в буфере обмена: Chrome → вкладка tiktok.com → Cookie-Editor → Export → JSON")
+    start = _clipboard()
+    deadline = time.monotonic() + wait_s
+    last_error = ""
+    while time.monotonic() < deadline:
+        text = _clipboard()
+        if text.strip() and text != start:
+            try:
+                cookies = parse_cookie_file(text)
+            except ValueError as exc:
+                if str(exc) != last_error:
+                    last_error = str(exc)
+                    log(f"в буфере не то: {exc}")
+            else:
+                ok = _store_cookies(cookies)
+                # Не оставлять вход в аккаунт в буфере обмена.
+                import subprocess
+
+                subprocess.run(["pbcopy"], input="", text=True, check=False)
+                return ok
+            start = text
+        time.sleep(1)
+    log("cookies так и не появились в буфере обмена")
+    return False
+
+
+def _store_cookies(cookies: list[dict]) -> bool:
+    # Cookie без срока Chromium стирает при закрытии — вход пропал бы после первого запуска.
+    keep_until = int(time.time()) + 90 * 24 * 3600
+    cookies = [{**c, "expires": keep_until} if c.get("expires", -1) <= 0 else c for c in cookies]
+    with sync_playwright() as pw:
+        context = _open_profile(pw, headful=False)
+        try:
+            context.add_cookies(cookies)
+            ok = _logged_in(context)
+        finally:
+            context.close()
+    log(f"перенесено cookies tiktok.com: {len(cookies)}; вход {'есть' if ok else 'не найден (в файле нет sessionid)'}")
+    return ok
+
+
+def login(wait_s: int = LOGIN_WAIT_S) -> bool:
+    """Открыть окно входа TikTok и ждать, пока человек войдёт сам. Пароли скрапер не хранит."""
+    with sync_playwright() as pw:
+        context = _open_profile(pw, headful=True)
+        try:
+            if _logged_in(context):
+                log("вход в TikTok уже есть")
+                return True
+            page = context.new_page()
+            page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60000)
+            log(f"отсканируйте QR в окне приложением TikTok: профиль → ☰ → сканер (жду до {wait_s // 60} мин)")
+            deadline = time.monotonic() + wait_s
+            try:
+                while time.monotonic() < deadline and not page.is_closed():
+                    if _logged_in(context):
+                        # Даём TikTok дописать остальные cookies сессии на диск.
+                        page.wait_for_timeout(3000)
+                        log("вход выполнен, профиль браузера сохранён")
+                        return True
+                    page.wait_for_timeout(1000)
+            except Exception:  # noqa: BLE001 — окно закрыли руками
+                pass
+            log("вход не выполнен")
+            return False
+        finally:
+            try:
+                context.close()
+            except Exception:  # noqa: BLE001 — браузер уже закрыт
+                pass
+
+
 def scrape_reposts(
     username: str,
     count: int = 30,
     headful: bool = False,
     media_root: Path = DEFAULT_MEDIA_ROOT,
     dump_raw: Path | None = None,
-    timeout_s: int = 60,
+    timeout_s: int = 120,
     sources: tuple[str, ...] = ("reposts", "likes"),
 ) -> ScrapeResult:
     started = time.monotonic()
@@ -150,15 +268,8 @@ def scrape_reposts(
         dump_raw.mkdir(parents=True, exist_ok=True)
 
     try:
-        BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
         with sync_playwright() as pw:
-            context = pw.chromium.launch_persistent_context(
-                str(BROWSER_PROFILE_DIR),
-                headless=not headful,
-                locale="en-US",
-                user_agent=USER_AGENT,
-                viewport={"width": 1280, "height": 900},
-            )
+            context = _open_profile(pw, headful)
             try:
                 return _scrape(context, nick, count, headful, media_root, dump_raw, started, timeout_s, done, sources)
             finally:
@@ -169,6 +280,8 @@ def scrape_reposts(
 
 def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeout_s, done, sources) -> ScrapeResult:
     deadline = started + timeout_s
+    logged_in = _logged_in(context)
+    log("вход в TikTok: есть" if logged_in else "вход в TikTok: нет (чужие репосты не будут видны, запустите --login)")
     page = context.new_page()
     responses: list[Response] = []
     page.on("response", lambda r: responses.append(r) if any(api in r.url for api in ALL_API) else None)
@@ -200,9 +313,18 @@ def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeou
     for i, source in enumerate(sources):
         # Первая вкладка ждёт загрузку профиля, следующие уже на странице.
         status, posts, error = _collect_tab(
-            page, responses, source, count, headful, dump_raw, wait_s=TAB_OR_CAPTCHA_WAIT_S if i == 0 else 5
+            page,
+            responses,
+            source,
+            count,
+            headful,
+            dump_raw,
+            wait_s=TAB_OR_CAPTCHA_WAIT_S if i == 0 else 5,
+            logged_in=logged_in,
+            deadline=deadline,
         )
-        if status == "error" and profile.status == "unknown" and error == "tab_missing":
+        if profile.status == "unknown" and error == "tab_missing":
+            # Страница не похожа на профиль: про приватность судить нельзя.
             status, error = "error", "profile_unrecognized"
         statuses[source] = status
         if error:
@@ -237,20 +359,31 @@ def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeou
     return done("ok", profile.user, kept, error=error, dropped=dropped, sources=statuses)
 
 
-def _collect_tab(page: Page, responses: list, source: str, count: int, headful: bool, dump_raw, wait_s: float):
+def _collect_tab(
+    page: Page,
+    responses: list,
+    source: str,
+    count: int,
+    headful: bool,
+    dump_raw,
+    wait_s: float,
+    logged_in: bool,
+    deadline: float,
+):
     """Открыть вкладку и прокрутить её. Возвращает (статус, посты, ошибка)."""
     spec = SOURCES[source]
     tab, captcha_left = wait_tab_or_captcha(page, headful, source, wait_s)
     if captcha_left:
         return "captcha", [], "captcha"
     if tab is None:
-        # Вкладку не показывают, если она скрыта настройками приватности.
-        return "private", [], "tab_missing"
+        # Вкладку не показывают: скрыта настройками приватности, а репосты — ещё и гостю.
+        return hidden_tab_status(source, logged_in), [], "tab_missing"
 
     start_index = len(responses)
     tab.click()
     log(f"вкладка {source} открыта")
-    tab_deadline = time.monotonic() + 40
+    # Не дольше общего тайм-аута, но хоть немного на каждую вкладку.
+    tab_deadline = max(min(time.monotonic() + TAB_BUDGET_S, deadline), time.monotonic() + 10)
 
     def mine(r) -> bool:
         return any(api in r.url for api in spec["api"])
@@ -258,18 +391,27 @@ def _collect_tab(page: Page, responses: list, source: str, count: int, headful: 
     posts: list[Post] = []
     seen = start_index
     got = 0
+    # Ответ 200 с пустым телом: так TikTok отдаёт скрытую вкладку.
+    blank = 0
     has_more = True
     idle = 0
     while time.monotonic() < tab_deadline:
         page.wait_for_timeout(1200)
-        if detect_captcha(page) and not wait_out_captcha(page, headful):
-            return "captcha", posts, "captcha"
+        if detect_captcha(page):
+            if not wait_out_captcha(page, headful):
+                return "captcha", posts, "captcha"
+            # Время на капчу ушло у человека, не у вкладки.
+            tab_deadline = time.monotonic() + TAB_BUDGET_S
         new = [r for r in responses[seen:] if mine(r)]
         seen = len(responses)
         for response in new:
             try:
                 payload = response.json()
             except Exception:
+                blank += 1
+                continue
+            if not isinstance(payload, dict):
+                blank += 1
                 continue
             got += 1
             if dump_raw:
@@ -285,15 +427,20 @@ def _collect_tab(page: Page, responses: list, source: str, count: int, headful: 
         idle = idle + 1 if not new else 0
         if idle >= IDLE_SCROLLS_TO_STOP and got > 0:
             break
-        # Вкладка открылась, а ответов нет совсем: у лайков это значит «скрыты».
-        if idle >= IDLE_SCROLLS_TO_STOP + 2 and got == 0:
+        # Вкладка открылась, а данных нет: ответы пустые или их нет совсем.
+        if got == 0 and (blank > 0 or idle >= IDLE_SCROLLS_TO_STOP + 2):
             break
         page.mouse.wheel(0, 4000)
 
     if got == 0:
         if detect_captcha(page):
             return "captcha", [], "captcha"
-        return ("private", [], "no_responses") if source == "likes" else ("error", [], "no_responses")
+        if blank > 0:
+            return hidden_tab_status(source, logged_in), [], "blank_response"
+        if source == "likes":
+            # Закрытые лайки TikTok показывает заглушкой без запроса к API.
+            return "private", [], "no_responses"
+        return "error", [], "no_responses"
     if not posts:
         return "empty", [], None
     return "ok", posts, None

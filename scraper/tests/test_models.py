@@ -104,6 +104,11 @@ def test_result_to_dict():
         ({"reposts": "empty", "likes": "private"}, "empty"),
         ({"reposts": "captcha", "likes": "private"}, "captcha"),
         ({"reposts": "error", "likes": "private"}, "error"),
+        ({"reposts": "login", "likes": "ok"}, "ok"),
+        ({"reposts": "login", "likes": "private"}, "login"),
+        ({"reposts": "login", "likes": "empty"}, "login"),
+        ({"reposts": "login", "likes": "error"}, "login"),
+        ({"reposts": "login", "likes": "captcha"}, "captcha"),
         ({}, "error"),
     ],
 )

@@ -8,7 +8,8 @@ from typing import Literal
 
 PostType = Literal["video", "photo"]
 PostKind = Literal["repost", "like"]
-Status = Literal["ok", "private", "not_found", "empty", "captcha", "error"]
+# login — вкладку не видно, потому что в браузере скрапера нет входа в TikTok.
+Status = Literal["ok", "private", "not_found", "empty", "captcha", "login", "error"]
 
 _PROFILE_URL = re.compile(r"tiktok\.com/@([^/?#\s]+)", re.IGNORECASE)
 
@@ -118,7 +119,7 @@ def combine_sources(sources: dict[str, Status]) -> Status:
     values = list(sources.values())
     if not values:
         return "error"
-    for status in ("ok", "captcha", "not_found"):
+    for status in ("ok", "captcha", "not_found", "login"):
         if status in values:
             return status
     if all(v == "private" for v in values):
