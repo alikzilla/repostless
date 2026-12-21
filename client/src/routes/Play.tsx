@@ -10,6 +10,7 @@ import { ScrapeBadge } from '../board/ScrapeBadge';
 import { call, socket, store, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
 import { Avatar, ConnectionBanner, KindIcon, Logo } from '../ui/kit';
 import { sfx, unlockAudio } from '../ui/sounds';
+import { ProfileCard } from '../ui/ProfileCard';
 import { PLAYER_KEY, type PlayerSession } from './Join';
 
 export default function Play() {
@@ -55,7 +56,7 @@ export default function Play() {
     <Shell>
       <ConnectionBanner connected={connected} />
       <Header view={view} />
-      {view.phase === 'lobby' && <Lobby view={view} />}
+      {view.phase === 'lobby' && <Lobby view={view} session={session} />}
       {(view.phase === 'round' || view.phase === 'reveal') && view.round && <Round view={view} session={session} />}
       {view.phase === 'podium' && <Final view={view} />}
     </Shell>
@@ -82,8 +83,13 @@ function Header({ view }: { view: PlayerView }) {
   );
 }
 
-function Lobby({ view }: { view: PlayerView }) {
+function Lobby({ view, session }: { view: PlayerView; session: PlayerSession }) {
   const s = view.me.scrape;
+  const searching = s.status === 'queued' || s.status === 'running';
+  // Карточка «Это вы?», пока ник не подтверждён. Если поиск кончился без профиля
+  // (капча, ошибка), подтверждать нечего — не держим человека на карточке.
+  if (!view.me.confirmed && (view.me.profile || searching || s.status === 'not_found'))
+    return <ProfileCard view={view} session={session} />;
   const note =
     s.status === 'ok'
       ? s.likesHidden
@@ -96,7 +102,9 @@ function Lobby({ view }: { view: PlayerView }) {
           : 'Ваших постов в игре не будет, но угадывать можно. Откройте вкладки «Репосты» и «Понравившиеся» в настройках приватности TikTok, и ведущий повторит поиск.';
   return (
     <div className="m-auto w-full space-y-6 text-center">
-      <Avatar name={view.me.name} size={88} />
+      <div className="mx-auto w-fit">
+        <Avatar name={view.me.name} src={view.me.profile?.avatar || undefined} size={88} />
+      </div>
       <div>
         <div className="text-2xl font-display font-extrabold">{view.me.name}</div>
         <div className="text-dim">@{view.me.nick}</div>

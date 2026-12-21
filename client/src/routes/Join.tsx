@@ -1,10 +1,12 @@
-// Вход гостя по QR: имя и TikTok-ник, больше ничего.
+// Вход гостя по QR. Первый раз: имя и TikTok-ник, дальше карточка «Это вы?» в лобби.
+// Телефон помнит подтверждённый профиль, и в следующий раз вход — одна кнопка.
 
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { normalizeNick } from '@rg/shared';
+import { isRoomCode, normalizeNick } from '@rg/shared';
 import { call, store } from '../net/socket';
-import { Logo, Spinner } from '../ui/kit';
+import { Avatar, Logo, Spinner } from '../ui/kit';
+import { NickField, PROFILE_KEY, type SavedProfile } from '../ui/ProfileCard';
 import { unlockAudio } from '../ui/sounds';
 
 export interface PlayerSession {
@@ -17,26 +19,26 @@ export const PLAYER_KEY = 'rg:player';
 export default function Join() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const saved = store.get<{ name: string; nick: string }>('rg:profile');
-  const [code, setCode] = useState((params.get('code') ?? '').toUpperCase());
+  const saved = store.get<SavedProfile>(PROFILE_KEY);
+  const codeFromLink = (params.get('code') ?? '').toUpperCase();
+  const [code, setCode] = useState(codeFromLink);
   const [name, setName] = useState(saved?.name ?? '');
   const [nick, setNick] = useState(saved?.nick ?? '');
+  // Подтверждённый профиль: предлагаем войти одной кнопкой, пока не попросят другой аккаунт.
+  const [quick, setQuick] = useState(!!saved?.confirmed && !!saved.nick && !!saved.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const enter = async (p: { name: string; nick: string; confirmed: boolean }) => {
     unlockAudio();
     setBusy(true);
     setError(null);
+    const room = code.trim().toUpperCase();
     try {
-      const res = await call<{ playerId: string; token: string }, unknown>('player:join', {
-        code: code.trim().toUpperCase(),
-        name: name.trim(),
-        nick: normalizeNick(nick),
-      });
-      store.set(PLAYER_KEY, { code: code.trim().toUpperCase(), ...res } satisfies PlayerSession);
-      store.set('rg:profile', { name: name.trim(), nick: normalizeNick(nick) });
+      const res = await call<{ playerId: string; token: string }, unknown>('player:join', { code: room, ...p });
+      store.set(PLAYER_KEY, { code: room, ...res } satisfies PlayerSession);
+      const keep = p.confirmed ? saved : null;
+      store.set(PROFILE_KEY, { ...(keep ?? {}), name: p.name, nick: p.nick, confirmed: p.confirmed } satisfies SavedProfile);
       navigate('/play');
     } catch (err) {
       setError((err as Error).message);
@@ -45,49 +47,82 @@ export default function Join() {
     }
   };
 
-  const field = 'w-full rounded-xl border border-line bg-panel px-4 py-3.5 text-lg outline-none focus:border-brand';
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = normalizeNick(nick);
+    // Тот же ник, что уже подтверждали на этом телефоне, — карточку не показываем снова.
+    void enter({ name: name.trim(), nick: clean, confirmed: !!saved?.confirmed && saved.nick === clean });
+  };
+
+  const codeField = !codeFromLink && (
+    <input
+      className={`${FIELD} font-mono uppercase tracking-widest`}
+      placeholder="Код комнаты"
+      value={code}
+      onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 4))}
+      autoCapitalize="characters"
+      autoComplete="off"
+      required
+    />
+  );
+  const errorNote = error && (
+    <p className="rounded-xl bg-brand/15 px-4 py-3 font-semibold text-brand" role="alert">
+      {error}
+    </p>
+  );
+
   return (
     <div className="mx-auto flex min-h-full max-w-md flex-col px-6 pb-[max(env(safe-area-inset-bottom),1.5rem)] pt-10">
       <h1 className="mb-8">
         <Logo size={28} />
       </h1>
-      <p className="mb-8 text-dim">
-        Введите имя и свой ник в TikTok. Игра сама найдёт ваши репосты и лайки. Вкладки «Репосты» и «Понравившиеся» в профиле должны быть открыты.
-      </p>
-      <form onSubmit={submit} className="mt-auto space-y-3">
-        {!params.get('code') && (
-          <input
-            className={`${field} font-mono uppercase tracking-widest`}
-            placeholder="Код комнаты"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            autoCapitalize="characters"
-            required
-          />
-        )}
-        <input className={field} placeholder="Имя" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} required />
-        <div className="relative">
-          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg text-dim">@</span>
-          <input
-            className={`${field} pl-9`}
-            placeholder="ник в TikTok"
-            value={nick.replace(/^@/, '')}
-            onChange={(e) => setNick(e.target.value)}
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            required
-          />
-        </div>
-        {error && (
-          <p className="rounded-xl bg-brand/15 px-4 py-3 font-semibold text-brand" role="alert">
-            {error}
+
+      {quick && saved ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void enter({ name: saved.name, nick: saved.nick, confirmed: true });
+          }}
+          className="mt-auto space-y-3"
+        >
+          <div className="mb-5 flex items-center gap-4 rounded-3xl border border-line bg-panel p-5">
+            <Avatar name={saved.name} src={saved.avatar || undefined} size={64} />
+            <div className="min-w-0">
+              <div className="truncate text-xl font-bold">{saved.name}</div>
+              <div className="truncate text-dim">@{saved.nick}</div>
+            </div>
+          </div>
+          {codeField}
+          {errorNote}
+          <button
+            type="submit"
+            disabled={busy || !isRoomCode(code.trim().toUpperCase())}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-4 text-lg font-bold disabled:opacity-60"
+          >
+            {busy && <Spinner />} Войти как {saved.name}
+          </button>
+          <button type="button" onClick={() => setQuick(false)} className="w-full py-3 text-dim">
+            Другой аккаунт
+          </button>
+        </form>
+      ) : (
+        <>
+          <p className="mb-8 text-dim">
+            Введите имя и свой ник в TikTok. Игра сама найдёт ваши репосты и лайки. Вкладки «Репосты» и «Понравившиеся» в профиле должны быть открыты.
           </p>
-        )}
-        <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-4 text-lg font-bold disabled:opacity-60">
-          {busy && <Spinner />} Войти
-        </button>
-      </form>
+          <form onSubmit={submit} className="mt-auto space-y-3">
+            {codeField}
+            <input className={FIELD} placeholder="Имя" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} required />
+            <NickField value={nick} onChange={setNick} />
+            {errorNote}
+            <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-4 text-lg font-bold disabled:opacity-60">
+              {busy && <Spinner />} Войти
+            </button>
+          </form>
+        </>
+      )}
     </div>
   );
 }
+
+const FIELD = 'w-full rounded-xl border border-line bg-panel px-4 py-3.5 text-lg outline-none focus:border-brand';
