@@ -30,7 +30,10 @@ export interface Player {
 
 export interface PoolItem {
   post: Post;
-  ownerId: string;
+  /** Владельцы поста. Обычно один; два и больше — общий пост: его репостнули или лайкнули несколько игроков. */
+  ownerIds: string[];
+  /** Как каждый владелец отметил пост: репост или лайк. */
+  kinds: Record<string, PostKind>;
 }
 
 export interface Vote {
@@ -89,11 +92,18 @@ export function createRoom(code: string, hostToken: string, now: number): Room {
   };
 }
 
-/** Комнаты, сохранённые до появления повторных партий и лайков. */
+/** Комнаты, сохранённые до появления повторных партий, лайков и общих постов. */
 export function upgradeRoom(room: Room): Room {
   room.gameNo ??= 1;
   room.used ??= [];
   room.settings.source ??= 'both';
+  room.settings.watch ??= DEFAULT_SETTINGS.watch;
+  room.pool = (room.pool ?? []).map((it) => {
+    const old = it as PoolItem & { ownerId?: string };
+    if (old.ownerIds) return old;
+    const id = old.ownerId ?? '';
+    return { post: old.post, ownerIds: [id], kinds: { [id]: kindOf(old.post) } };
+  });
   return room;
 }
 
@@ -114,6 +124,10 @@ export function updateSettings(room: Room, patch: Partial<Settings>): void {
   if (patch.source !== undefined) {
     if (!(patch.source in SOURCE_KINDS)) throw new GameError('Неизвестный режим');
     room.settings.source = patch.source;
+  }
+  if (patch.watch !== undefined) {
+    if (patch.watch !== 'board' && patch.watch !== 'phones') throw new GameError('Неизвестный режим показа');
+    room.settings.watch = patch.watch;
   }
 }
 
@@ -145,21 +159,31 @@ export function poolOptions(room: Room): PoolOptions {
 
 // ─── Пул ───────────────────────────────────────────────────────────
 
+/** Сколько общих постов берём в партию при `k` постов на человека. */
+export const sharedLimit = (k: number): number => Math.max(1, Math.ceil(k / 2));
+
 /** Сколько постов берём у каждого и у кого (правила из спеки, раздел «Пул»). */
 export function planPool(
   players: Player[],
   perPlayer: number,
   opts: PoolOptions = {},
-): { k: number; take: Map<string, Post[]> } {
+): { k: number; take: Map<string, Post[]>; shared: PoolItem[] } {
   const avail = new Map(players.map((p) => [p.id, playablePosts(p, opts)]));
-  // 1. Пост, который есть у двух и больше игроков, выкидывается у всех
-  //    (видео, которое лайкнули двое, не угадать). Считаем по всем постам, не только по режиму.
-  const owners = new Map<string, Set<string>>();
-  for (const p of players) for (const post of p.posts) {
-    const set = owners.get(post.id) ?? new Set<string>();
-    set.add(p.id);
-    owners.set(post.id, set);
+  // 1. Кто чем владеет: id поста → игрок → репост или лайк. Считаем только посты,
+  //    которые подходят под режим: в «Репостах» чужой лайк того же видео не в счёт.
+  const owners = new Map<string, Map<string, PostKind>>();
+  const firstSeen = new Map<string, Post>();
+  for (const p of players) {
+    for (const post of avail.get(p.id)!) {
+      const byPlayer = owners.get(post.id) ?? new Map<string, PostKind>();
+      // Один и тот же пост у игрока и в репостах, и в лайках: считаем репостом.
+      if (byPlayer.get(p.id) !== 'repost') byPlayer.set(p.id, kindOf(post));
+      owners.set(post.id, byPlayer);
+      if (!firstSeen.has(post.id)) firstSeen.set(post.id, post);
+    }
   }
+
+  // 2. Свои посты: только те, что есть у одного игрока.
   const unique = new Map<string, Post[]>();
   for (const p of players) {
     const seen = new Set<string>();
@@ -173,29 +197,47 @@ export function planPool(
     );
   }
 
-  // 2. k = min(настройка, минимум среди тех, у кого хотя бы 3).
+  // 3. k = min(настройка, минимум среди тех, у кого хотя бы 3).
   const full = players.filter((p) => (unique.get(p.id)?.length ?? 0) >= 3);
   const k = full.length
     ? Math.min(perPlayer, ...full.map((p) => unique.get(p.id)!.length))
     : perPlayer;
 
-  // 3. Первые k (самые свежие); у кого 1–2 — все или ничего, по решению ведущего.
+  // 4. Первые k (самые свежие); у кого 1–2 — все или ничего, по решению ведущего.
   const take = new Map<string, Post[]>();
   for (const p of players) {
     const posts = unique.get(p.id) ?? [];
     if (posts.length >= 3) take.set(p.id, posts.slice(0, k));
     else if (posts.length > 0 && p.includeFew) take.set(p.id, posts);
   }
-  return { k, take };
+
+  // 5. Общие посты (у двух и больше) идут отдельными раундами: самые свежие, не больше половины k.
+  const order = new Map(players.map((p, i) => [p.id, i]));
+  const shared: PoolItem[] = [...owners.entries()]
+    .filter(([, byPlayer]) => byPlayer.size > 1)
+    .map(([id, byPlayer]) => {
+      const kinds = Object.fromEntries(byPlayer);
+      const post = firstSeen.get(id)!;
+      const anyRepost = [...byPlayer.values()].includes('repost');
+      return {
+        post: { ...post, kind: anyRepost ? ('repost' as const) : ('like' as const) },
+        ownerIds: [...byPlayer.keys()].sort((a, b) => order.get(a)! - order.get(b)!),
+        kinds,
+      };
+    })
+    .sort((a, b) => b.post.createTime - a.post.createTime)
+    .slice(0, sharedLimit(k));
+  return { k, take, shared };
 }
 
 /** Перемешать так, чтобы один владелец не шёл два раза подряд, когда это возможно. */
 export function shufflePool(items: PoolItem[], rng: Rng): PoolItem[] {
   const buckets = new Map<string, PoolItem[]>();
   for (const it of items) {
-    const b = buckets.get(it.ownerId) ?? [];
+    const key = it.ownerIds.join('+');
+    const b = buckets.get(key) ?? [];
     b.push(it);
-    buckets.set(it.ownerId, b);
+    buckets.set(key, b);
   }
   for (const b of buckets.values()) fisherYates(b, rng);
 
@@ -237,9 +279,10 @@ function fisherYates<T>(arr: T[], rng: Rng): void {
 }
 
 export function buildPool(room: Room, rng: Rng): PoolItem[] {
-  const { take } = planPool(room.players, room.settings.perPlayer, poolOptions(room));
-  const items: PoolItem[] = [];
-  for (const [ownerId, posts] of take) for (const post of posts) items.push({ post, ownerId });
+  const { take, shared } = planPool(room.players, room.settings.perPlayer, poolOptions(room));
+  const items: PoolItem[] = [...shared];
+  for (const [ownerId, posts] of take)
+    for (const post of posts) items.push({ post, ownerIds: [ownerId], kinds: { [ownerId]: kindOf(post) } });
   return shufflePool(items, rng);
 }
 
@@ -248,8 +291,8 @@ export function startCheck(room: Room): string | null {
   if (room.players.length < 2) return 'Нужно хотя бы двое игроков';
   const busy = room.players.filter((p) => p.scrape.status === 'queued' || p.scrape.status === 'running');
   if (busy.length) return `Ещё ищем репосты: ${busy.map((p) => p.name).join(', ')}`;
-  const { take } = planPool(room.players, room.settings.perPlayer, poolOptions(room));
-  if (take.size === 0) {
+  const { take, shared } = planPool(room.players, room.settings.perPlayer, poolOptions(room));
+  if (take.size === 0 && shared.length === 0) {
     const what = { reposts: 'репостов', likes: 'лайков', both: 'репостов и лайков' }[room.settings.source];
     const anyUsed = room.players.some((p) => playablePosts(p, { source: room.settings.source }).length > 0);
     const all = { reposts: 'репосты', likes: 'лайки', both: 'репосты и лайки' }[room.settings.source];
@@ -297,10 +340,15 @@ export function openVote(room: Room, now: number): void {
   r.deadline = now + room.settings.timerSec * 1000;
 }
 
-/** Кто может голосовать в этом раунде: подключённые, кроме владельца. */
+/** Владельцы текущего поста. */
+export function currentOwners(room: Room): string[] {
+  return currentItem(room)?.ownerIds ?? [];
+}
+
+/** Кто может голосовать в этом раунде: подключённые, кроме владельцев. */
 export function eligibleVoters(room: Room): Player[] {
-  const owner = currentItem(room)?.ownerId;
-  return room.players.filter((p) => p.connected && p.id !== owner);
+  const owners = currentOwners(room);
+  return room.players.filter((p) => p.connected && !owners.includes(p.id));
 }
 
 export function vote(room: Room, voterId: string, targetId: string, clientAt: number, now: number): void {
@@ -319,12 +367,11 @@ export function vote(room: Room, voterId: string, targetId: string, clientAt: nu
 
 function allVoted(room: Room): boolean {
   const r = room.round!;
-  const owner = currentItem(room)?.ownerId;
+  const owners = currentOwners(room);
   const need = eligibleVoters(room);
-  const ownerConnected = room.players.some((p) => p.id === owner && p.connected);
-  // Владелец тоже «голосует» для вида: ждём и его, иначе мгновенное раскрытие его выдаст.
-  const ownerDone = !ownerConnected || (owner !== undefined && r.votes[owner] !== undefined);
-  return need.length > 0 && need.every((p) => r.votes[p.id]) && ownerDone;
+  // Владельцы тоже «голосуют» для вида: ждём и их, иначе мгновенное раскрытие их выдаст.
+  const ownersDone = room.players.filter((p) => owners.includes(p.id) && p.connected).every((p) => r.votes[p.id] !== undefined);
+  return need.length > 0 && need.every((p) => r.votes[p.id]) && ownersDone;
 }
 
 export function scoreFor(voteAt: number, openAt: number, timerMs: number): number {
@@ -340,12 +387,14 @@ export function reveal(room: Room, now: number): void {
   const timerMs = room.settings.timerSec * 1000;
   const gains: Record<string, number> = {};
   let fooled = 0;
+  // Голос за любого из владельцев верный. Голоса самих владельцев — для вида.
   for (const [voterId, v] of Object.entries(r.votes)) {
-    if (voterId === item.ownerId) continue;
-    if (v.targetId === item.ownerId) gains[voterId] = scoreFor(v.at, r.voteOpenAt!, timerMs);
+    if (item.ownerIds.includes(voterId)) continue;
+    if (item.ownerIds.includes(v.targetId)) gains[voterId] = scoreFor(v.at, r.voteOpenAt!, timerMs);
     else fooled++;
   }
-  if (fooled) gains[item.ownerId] = (gains[item.ownerId] ?? 0) + fooled * OWNER_BONUS;
+  // Каждый владелец получает бонус за каждого обманутого.
+  if (fooled) for (const ownerId of item.ownerIds) gains[ownerId] = (gains[ownerId] ?? 0) + fooled * OWNER_BONUS;
   for (const p of room.players) p.score += gains[p.id] ?? 0;
   r.gains = gains;
   r.revealed = true;

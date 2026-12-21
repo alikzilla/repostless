@@ -1,5 +1,5 @@
 {
-  "name": "repost-guessr",
+  "name": "repostless",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -8,14 +8,18 @@
     "client"
   ],
   "scripts": {
-    "dev": "concurrently -n server,client -c cyan,magenta \"npm:dev:server\" \"npm:dev:client\"",
-    "dev:server": "tsx watch server/src/index.ts",
+    "dev": "concurrently -n site,client,agent -c cyan,magenta,yellow \"npm:dev:site\" \"npm:dev:client\" \"npm:dev:agent\"",
+    "dev:site": "node -e \"require('fs').mkdirSync('client/dist',{recursive:true})\" && wrangler dev --ip 0.0.0.0 --port 8787",
     "dev:client": "npm run dev -w client",
+    "dev:agent": "CLIENT_PORT=5173 REPOSTLESS_URL=http://localhost:8787 tsx watch server/src/agent.ts",
     "dev:mock": "SCRAPER=mock npm run dev",
     "build": "npm run build -w client",
-    "start": "npm run build && tsx server/src/index.ts",
-    "start:mock": "npm run build && SCRAPER=mock tsx server/src/index.ts",
-    "typecheck": "tsc --noEmit -p shared && tsc --noEmit -p server && tsc --noEmit -p client",
+    "start": "npm run build && concurrently -n site,agent -c cyan,yellow \"wrangler dev --ip 0.0.0.0 --port 8787\" \"REPOSTLESS_URL=http://localhost:8787 tsx server/src/agent.ts\"",
+    "start:mock": "SCRAPER=mock npm start",
+    "agent": "tsx server/src/agent.ts",
+    "agent:demo": "test -f data/cache/demo.json || npm run demo:data; SCRAPER=mock tsx server/src/agent.ts",
+    "deploy": "npm run build && wrangler deploy",
+    "typecheck": "tsc --noEmit -p shared && tsc --noEmit -p server && tsc --noEmit -p server/tsconfig.worker.json && tsc --noEmit -p client",
     "test": "vitest run",
     "demo:data": "cd scraper && uv run demo.py",
     "demo": "test -f data/cache/demo.json || npm run demo:data; npm run start:mock"
@@ -25,6 +29,7 @@
     "concurrently": "^9.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "vitest": "^3.0.0",
+    "wrangler": "^4.176.1"
   }
 }

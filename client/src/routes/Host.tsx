@@ -2,7 +2,19 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PER_PLAYER_RANGE, plural, POSTS, SOURCE_LABEL, TIMER_RANGE, type HostAction, type HostView, type SourceMode } from '@rg/shared';
+import {
+  ownersPhrase,
+  PER_PLAYER_RANGE,
+  plural,
+  POSTS,
+  SOURCE_LABEL,
+  TIMER_RANGE,
+  WATCH_LABEL,
+  type HostAction,
+  type HostView,
+  type SourceMode,
+  type WatchMode,
+} from '@rg/shared';
 import { ScrapeBadge } from '../board/ScrapeBadge';
 import { call, store, useAttach, useConnected, useServerNow, useView } from '../net/socket';
 import { Avatar, ConnectionBanner, Logo, QrCode, usePublicUrl } from '../ui/kit';
@@ -146,6 +158,16 @@ function LobbyControls({ view, act }: { view: HostView; act: (a: HostAction) => 
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_320px]">
       <section>
+        {!view.agentOnline && (
+          <div className="mb-4 rounded-2xl bg-brand/15 p-4 text-sm" role="status">
+            <div className="font-bold text-brand">Ноутбук ведущего не на связи</div>
+            <p className="mt-1 text-dim">
+              Репосты ищет ваш ноутбук: на нём нужно запустить <code className="rounded bg-black/40 px-1.5">npm run agent</code> (или{' '}
+              <code className="rounded bg-black/40 px-1.5">npm run agent:demo</code> для демо). Игроки уже могут входить, поиск начнётся,
+              как только ноутбук подключится.
+            </p>
+          </div>
+        )}
         <h2 className="mb-4 text-xl font-bold">Игроки · {view.players.length}</h2>
         {view.players.length === 0 && (
           <p className="rounded-2xl border-2 border-dashed border-line p-8 text-center text-dim">
@@ -220,9 +242,11 @@ function LobbyControls({ view, act }: { view: HostView; act: (a: HostAction) => 
             <QrCode value={joinUrl} size={180} />
           </div>
           <div className="break-all text-center text-sm text-dim">{joinUrl.replace(/^https?:\/\//, '')}</div>
+          <ShareLink url={joinUrl} code={view.code} />
         </div>
 
         <div className="space-y-4 rounded-2xl bg-panel p-5">
+          <WatchPicker value={view.settings.watch} onChange={(watch) => act({ type: 'settings', settings: { watch } })} />
           <SourcePicker value={view.settings.source} onChange={(source) => act({ type: 'settings', settings: { source } })} />
           <Range
             label="Постов на человека"
@@ -272,7 +296,7 @@ function GameControls({ view, act }: { view: HostView; act: (a: HostAction) => v
           </div>
           <div className="mt-2 text-3xl font-display font-extrabold">
             {revealed
-              ? `Раскрыто: ${view.players.find((p) => p.id === round.reveal?.ownerId)?.name ?? '?'}`
+              ? `Раскрыто: ${ownersPhrase(round.reveal?.owners ?? [])}`
               : round.pausedRemaining !== null
                 ? 'Пауза'
                 : round.voteOpen
@@ -328,6 +352,56 @@ function Standings({ view }: { view: HostView }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Ссылка для тех, кто не рядом: отправить в чат или скопировать. */
+function ShareLink({ url, code }: { url: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  const share = async () => {
+    const text = `Заходи в Repostless, комната ${code}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Repostless', text, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* отменили */
+    }
+  };
+  return (
+    <button type="button" onClick={() => void share()} className="w-full rounded-full bg-white/10 py-2 text-sm font-semibold hover:bg-white/20">
+      {copied ? 'Ссылка скопирована' : 'Поделиться ссылкой'}
+    </button>
+  );
+}
+
+function WatchPicker({ value, onChange }: { value: WatchMode; onChange: (v: WatchMode) => void }) {
+  const modes: WatchMode[] = ['board', 'phones'];
+  return (
+    <div>
+      <div className="mb-1 text-sm">Где смотрим посты</div>
+      <div className="grid grid-cols-2 gap-1 rounded-full bg-black/30 p-1" role="radiogroup">
+        {modes.map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={value === m}
+            onClick={() => onChange(m)}
+            className={`rounded-full py-1.5 text-sm font-semibold transition-colors ${value === m ? 'bg-brand text-white' : 'text-dim hover:text-white'}`}
+          >
+            {WATCH_LABEL[m]}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-dim">
+        {value === 'phones' ? 'Онлайн: каждый видит пост у себя на телефоне, общий экран не нужен.' : 'Все в одной комнате и смотрят доску на ТВ.'}
+      </p>
+    </div>
   );
 }
 
