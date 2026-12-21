@@ -123,6 +123,10 @@ export interface PublicPlayer {
   scrape: ScrapeInfo;
   /** У игрока 1–2 поста: ведущий решает, брать их или нет. */
   includeFew: boolean;
+  /** Аватар из TikTok (только ведущему и доске). */
+  avatar: string | null;
+  /** Игрок подтвердил «Да, это я». */
+  confirmed: boolean;
 }
 
 export interface RevealInfo {
@@ -204,7 +208,17 @@ export interface PlayerView {
   role: 'player';
   code: string;
   phase: Phase;
-  me: { id: string; name: string; nick: string; score: number; place: number; scrape: ScrapeInfo };
+  me: {
+    id: string;
+    name: string;
+    nick: string;
+    score: number;
+    place: number;
+    scrape: ScrapeInfo;
+    /** Имя и аватар из TikTok для карточки «Это вы?»; null — скрапер ещё не ответил. */
+    profile: ScrapeProfile | null;
+    confirmed: boolean;
+  };
   /** Все игроки, кроме себя: кнопки голосования. */
   others: { id: string; name: string }[];
   round: PlayerRound | null;
@@ -253,9 +267,12 @@ export interface ClientToServer {
   'board:attach': (p: { code: string }, cb: Ack<null>) => void;
   'board:playing': (p: { code: string; index: number }) => void;
   'player:join': (
-    p: { code: string; name: string; nick: string },
+    /** `confirmed` — телефон помнит, что этот ник уже подтверждали. */
+    p: { code: string; name: string; nick: string; confirmed?: boolean },
     cb: Ack<{ playerId: string; token: string }>,
   ) => void;
+  'player:confirm': (p: { code: string; token: string }, cb: Ack<null>) => void;
+  'player:changeNick': (p: { code: string; token: string; nick: string }, cb: Ack<null>) => void;
   'player:rejoin': (p: { code: string; token: string }, cb: Ack<{ playerId: string }>) => void;
   /** `reactionMs` — сколько кнопки горели на телефоне до нажатия; null — не горели. */
   'player:vote': (p: { code: string; token: string; targetId: string; reactionMs: number | null }, cb: Ack<null>) => void;

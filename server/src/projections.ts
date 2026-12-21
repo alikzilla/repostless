@@ -13,6 +13,8 @@ function publicPlayers(room: Room): PublicPlayer[] {
     score: p.score,
     scrape: { ...p.scrape },
     includeFew: p.includeFew,
+    avatar: p.profile?.avatar || null,
+    confirmed: p.confirmed,
   }));
 }
 
@@ -132,7 +134,16 @@ export function playerView(room: Room, playerId: string): PlayerView | null {
     role: 'player',
     code: room.code,
     phase: room.phase,
-    me: { id: me.id, name: me.name, nick: me.nick, score: me.score, place: place.get(me.id) ?? 1, scrape: { ...me.scrape } },
+    me: {
+      id: me.id,
+      name: me.name,
+      nick: me.nick,
+      score: me.score,
+      place: place.get(me.id) ?? 1,
+      scrape: { ...me.scrape },
+      profile: me.profile ? { ...me.profile } : null,
+      confirmed: me.confirmed,
+    },
     others: room.players.filter((p) => p.id !== me.id).map((p) => ({ id: p.id, name: p.name })),
     round,
     standings: room.players

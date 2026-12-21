@@ -8,6 +8,7 @@ import {
   type Post,
   type PostKind,
   type ScrapeInfo,
+  type ScrapeProfile,
   type Settings,
   type SourceMode,
 } from '@rg/shared';
@@ -24,6 +25,10 @@ export interface Player {
   posts: Post[];
   includeFew: boolean;
   joinedAt: number;
+  /** Имя и аватар из TikTok: карточка «Это вы?». null — скрапер ещё не ответил. */
+  profile: ScrapeProfile | null;
+  /** Игрок нажал «Да, это я» (или вошёл с запомненным подтверждённым профилем). */
+  confirmed: boolean;
   /** Тестовый игрок заглушки: голосует сам. */
   bot?: boolean;
 }
@@ -98,6 +103,11 @@ export function upgradeRoom(room: Room): Room {
   room.used ??= [];
   room.settings.source ??= 'both';
   room.settings.watch ??= DEFAULT_SETTINGS.watch;
+  // Игроки, вошедшие до карточки «Это вы?», считаются подтверждёнными.
+  for (const p of room.players ?? []) {
+    p.profile ??= null;
+    p.confirmed ??= true;
+  }
   room.pool = (room.pool ?? []).map((it) => {
     const old = it as PoolItem & { ownerId?: string };
     if (old.ownerIds) return old;

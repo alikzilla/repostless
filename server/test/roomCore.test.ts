@@ -248,3 +248,85 @@ describe('честное нажатие', () => {
     });
   });
 });
+
+describe('карточка «Это вы?»', () => {
+  function lobby() {
+    const w = world();
+    const host = w.connect();
+    host.ask('host:attach', { code: 'ABCD', hostToken: 'host' });
+    const a = w.connect();
+    const ja = a.ask('player:join', { code: 'ABCD', name: 'Аня', nick: 'anya' }).data as { playerId: string; token: string };
+    return { w, host, a, ja };
+  }
+  const profile = { nickname: 'Аня', avatar: 'https://cdn/anya.jpg' };
+
+  it('профиль виден игроку и ведущему, игрок ещё не подтвердил', () => {
+    const { w, host, a, ja } = lobby();
+    w.core.scrapeProfile(ja.playerId, 'anya', profile);
+    const me = a.view<PlayerView>().me;
+    expect(me.profile).toEqual(profile);
+    expect(me.confirmed).toBe(false);
+    expect(host.view<HostView>().players[0]).toMatchObject({ avatar: profile.avatar, confirmed: false });
+  });
+
+  it('«Да, это я» подтверждает', () => {
+    const { w, a, ja } = lobby();
+    w.core.scrapeProfile(ja.playerId, 'anya', profile);
+    expect(a.ask('player:confirm', { code: 'ABCD', token: ja.token }).ok).toBe(true);
+    expect(a.view<PlayerView>().me.confirmed).toBe(true);
+  });
+
+  it('смена ника: новый поиск, профиль и подтверждение сброшены', () => {
+    const { w, a, ja } = lobby();
+    w.core.scrapeProfile(ja.playerId, 'anya', profile);
+    a.ask('player:confirm', { code: 'ABCD', token: ja.token });
+    expect(a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: '@Boris' }).ok).toBe(true);
+    const me = a.view<PlayerView>().me;
+    expect(me).toMatchObject({ nick: 'boris', profile: null, confirmed: false });
+    expect(w.scrapes.at(-1)).toMatchObject({ nick: 'boris', fresh: true });
+  });
+
+  it('поздний профиль старого ника не применяется', () => {
+    const { w, a, ja } = lobby();
+    a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: 'boris' });
+    w.core.scrapeProfile(ja.playerId, 'anya', profile);
+    expect(a.view<PlayerView>().me.profile).toBeNull();
+  });
+
+  it('итог поиска тоже приносит профиль, «нет такого ника» его стирает', () => {
+    const { w, a, ja } = lobby();
+    w.core.scrapeDone(ja.playerId, 'anya', { status: 'ok', posts: w.posts('a'), profile }, { online: true, mock: false });
+    expect(a.view<PlayerView>().me.profile).toEqual(profile);
+    a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: 'nobody' });
+    w.core.scrapeDone(ja.playerId, 'nobody', { status: 'not_found', posts: [] }, { online: true, mock: false });
+    expect(a.view<PlayerView>().me.profile).toBeNull();
+  });
+
+  it('вход с запомненным подтверждённым профилем сразу подтверждён', () => {
+    const w = world();
+    const b = w.connect();
+    b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya', confirmed: true });
+    expect(b.view<PlayerView>().me.confirmed).toBe(true);
+  });
+
+  it('пустой ник и смена после старта — ошибки', () => {
+    const { w, host, a, ja } = lobby();
+    expect(a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: '  ' }).error).toBe('Введите TikTok-ник');
+    const b = w.connect();
+    const jb = b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya' }).data as { playerId: string };
+    w.core.scrapeDone(ja.playerId, 'anya', { status: 'ok', posts: w.posts('a') }, { online: true, mock: false });
+    w.core.scrapeDone(jb.playerId, 'borya', { status: 'ok', posts: w.posts('b') }, { online: true, mock: false });
+    // Неподтверждённые игроки старт не блокируют.
+    expect(host.view<HostView>().canStart).toBe(true);
+    host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'start' } });
+    expect(a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: 'x' }).error).toBe('Ник меняется только в лобби');
+  });
+
+  it('аватар не уходит другим игрокам', () => {
+    const { w, ja } = lobby();
+    const b = w.connect();
+    b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya' });
+    w.core.scrapeProfile(ja.playerId, 'anya', profile);
+    expect(JSON.stringify(b.view<PlayerView>())).not.toContain(profile.avatar);
+  });
+});

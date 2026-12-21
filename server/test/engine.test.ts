@@ -13,7 +13,7 @@ function post(id: string): Post {
 function player(id: string, postIds: string[]): E.Player {
   return {
     id, token: `t-${id}`, name: id.toUpperCase(), nick: id, connected: true, score: 0,
-    scrape: { status: 'ok', count: postIds.length }, posts: postIds.map(post), includeFew: true, joinedAt: 0,
+    scrape: { status: 'ok', count: postIds.length }, posts: postIds.map(post), includeFew: true, joinedAt: 0, profile: null, confirmed: true,
   };
 }
 

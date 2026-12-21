@@ -49,6 +49,7 @@ export interface ScrapeRequest {
 export interface ScrapeOutcome {
   status: Exclude<ScrapeStatus, 'queued' | 'running'>;
   posts: Post[];
+  profile?: ScrapeProfile;
   error?: string;
   sources?: { reposts?: ScrapeStatus; likes?: ScrapeStatus };
 }
@@ -193,7 +194,7 @@ export class RoomCore {
       }
       case 'player:join': {
         this.requireRoom(d['code']);
-        const p = this.join(String(d['name'] ?? ''), String(d['nick'] ?? ''));
+        const p = this.join(String(d['name'] ?? ''), String(d['nick'] ?? ''), d['confirmed'] === true);
         this.bindPlayer(conn, p.id);
         return { playerId: p.id, token: p.token };
       }
@@ -203,6 +204,24 @@ export class RoomCore {
         if (!p) throw new E.GameError('Игрок не найден');
         this.bindPlayer(conn, p.id);
         return { playerId: p.id };
+      }
+      case 'player:confirm': {
+        const p = this.playerByToken(d);
+        this.mutate(() => (p.confirmed = true));
+        return null;
+      }
+      case 'player:changeNick': {
+        const room = this.requireRoom(d['code']);
+        const p = this.playerByToken(d);
+        if (room.phase !== 'lobby') throw new E.GameError('Ник меняется только в лобби');
+        const nick = normalizeNick(String(d['nick'] ?? ''));
+        if (!nick) throw new E.GameError('Введите TikTok-ник');
+        p.nick = nick;
+        p.profile = null;
+        p.confirmed = false;
+        p.posts = [];
+        this.scrape(p.id, true, false);
+        return null;
       }
       case 'player:vote': {
         const room = this.requireRoom(d['code']);
@@ -224,6 +243,13 @@ export class RoomCore {
       default:
         throw new E.GameError('Неизвестное действие');
     }
+  }
+
+  private playerByToken(d: Record<string, unknown>): E.Player {
+    const room = this.requireRoom(d['code']);
+    const p = room.players.find((x) => x.token === d['token']);
+    if (!p) throw new E.GameError('Игрок не найден');
+    return p;
   }
 
   private bindPlayer(conn: Connection, playerId: string): void {
@@ -330,7 +356,7 @@ export class RoomCore {
 
   // ─── Игроки и поиск постов ────────────────────────────────────
 
-  join(name: string, rawNick: string): E.Player {
+  join(name: string, rawNick: string, confirmed = false): E.Player {
     const cleanName = name.trim().slice(0, 24);
     const nick = normalizeNick(rawNick);
     if (!cleanName) throw new E.GameError('Введите имя');
@@ -339,7 +365,10 @@ export class RoomCore {
     const sameName = room.players.find((p) => p.name.toLowerCase() === cleanName.toLowerCase());
     if (sameName) {
       // Возврат по имени: человек потерял токен (другой браузер, очищенный localStorage).
-      if (!sameName.connected && sameName.nick === nick) return sameName;
+      if (!sameName.connected && sameName.nick === nick) {
+        if (confirmed) sameName.confirmed = true;
+        return sameName;
+      }
       throw new E.GameError('Такое имя уже занято');
     }
     if (room.phase !== 'lobby') throw new E.GameError('Игра уже началась');
@@ -355,6 +384,8 @@ export class RoomCore {
       posts: [],
       includeFew: true,
       joinedAt: this.ports.now(),
+      profile: null,
+      confirmed,
     };
     room.players.push(player);
     this.scrape(player.id, false, false);
@@ -375,8 +406,9 @@ export class RoomCore {
   }
 
   /** Скрапер узнал профиль игрока (имя и аватар): карточка «Это вы?». */
-  scrapeProfile(_playerId: string, _nick: string, _profile: ScrapeProfile): void {
-    // Заполняется в задаче 5.
+  scrapeProfile(playerId: string, nick: string, profile: ScrapeProfile): void {
+    if (this.room?.phase !== 'lobby') return;
+    this.updatePlayer(playerId, nick, (p) => (p.profile = profile));
   }
 
   /** Ноутбук закончил поиск. */
@@ -386,6 +418,8 @@ export class RoomCore {
     this.updatePlayer(playerId, nick, (p) => {
       p.posts = outcome.status === 'ok' ? outcome.posts : [];
       p.scrape = scrapeInfo(outcome, p.posts);
+      if (outcome.profile) p.profile = outcome.profile;
+      else if (outcome.status === 'not_found') p.profile = null;
     });
   }
 
