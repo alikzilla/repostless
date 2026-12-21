@@ -231,4 +231,4 @@ export function normalizeNick(raw: string): string {
   return text.replace(/^@+/, '').trim().toLowerCase();
 }
 
-export const GAME_TITLE = 'Чей репост?';
+export const GAME_TITLE = 'Repostless';

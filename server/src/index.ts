@@ -188,7 +188,7 @@ io.on('connection', (socket: S) => {
 await manager.load();
 http.listen(PORT, '0.0.0.0', () => {
   const url = publicUrl();
-  console.log(`\n  ${'Чей репост?'} — сервер на порту ${PORT}${MOCK ? ' (скрапер-заглушка)' : ''}`);
+  console.log(`\n  Repostless — сервер на порту ${PORT}${MOCK ? ' (скрапер-заглушка)' : ''}`);
   console.log(`  Ведущий: ${url}/host\n  Гости заходят по QR на доске или здесь:`);
   qrcode.generate(`${url}/join`, { small: true });
 });

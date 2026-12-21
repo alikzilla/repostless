@@ -1,7 +1,7 @@
 [project]
 name = "repost-scraper"
 version = "0.1.0"
-description = "Сбор репостов TikTok для игры «Чей репост?»"
+description = "Сбор репостов TikTok для игры Repostless"
 requires-python = ">=3.12"
 dependencies = [
     "playwright>=1.65.3",

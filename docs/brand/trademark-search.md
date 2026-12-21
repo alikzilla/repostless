@@ -1,11 +1,11 @@
-# Trademark search sheet: Чей репост?
+# Trademark search sheet: Repostless
 
 This is not a clearance. It lists where to look before you use the name and mark in commerce. Get a clearance search
 from a trademark lawyer before you file or spend money on the brand.
 
 ## The name
 
-- USPTO trademark search: https://tmsearch.uspto.gov/ (search "Чей репост?" and close spellings)
+- USPTO trademark search: https://tmsearch.uspto.gov/ (search "Repostless" and close spellings)
 - WIPO Global Brand Database: https://branddb.wipo.int/ (all countries you sell in)
 - EUIPO eSearch: https://euipo.europa.eu/eSearch/
 - Classes to search: 9, 41

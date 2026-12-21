@@ -1,12 +1,12 @@
 {
- "name": "\u0427\u0435\u0439 \u0440\u0435\u043f\u043e\u0441\u0442?",
- "direction": "\u0412\u043e\u043f\u0440\u043e\u0441-\u0440\u0435\u043f\u043e\u0441\u0442",
+ "name": "Repostless",
+ "direction": "Flipped card",
  "palette": {
-  "ink": "#1a1a1a",
-  "paper": "#f4efe6",
-  "accent": "#ff4d2e",
-  "neutral": "#8a8378",
-  "tint": "#e6ded0"
+  "ink": "#121212",
+  "paper": "#ffffff",
+  "accent": "#fe2c55",
+  "neutral": "#8c8c8c",
+  "tint": "#f1f1f1"
  },
  "fonts": [
   "Unbounded"
