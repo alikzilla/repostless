@@ -85,6 +85,7 @@ export function scrapeInfo(res: ScrapeOutcome, posts: Post[]): ScrapeInfo {
   const info: ScrapeInfo = { status: res.status, count: posts.length, reposts: posts.length - likes, likes };
   if (res.sources?.likes && res.sources.likes !== 'ok' && res.sources.likes !== 'empty') info.likesHidden = true;
   if (res.sources?.reposts && res.sources.reposts !== 'ok' && res.sources.reposts !== 'empty') info.repostsHidden = true;
+  if (res.sources?.reposts === 'login') info.repostsNeedLogin = true;
   if (res.error) info.error = res.error;
   return info;
 }

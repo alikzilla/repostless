@@ -82,6 +82,8 @@ export type ScrapeStatus =
   | 'not_found'
   | 'empty'
   | 'captcha'
+  /** В браузере скрапера нет входа в TikTok: гостю чужие репосты не видны. */
+  | 'login'
   | 'error';
 
 export interface ScrapeInfo {
@@ -94,6 +96,8 @@ export interface ScrapeInfo {
   likesHidden?: boolean;
   /** Вкладка «Репосты» закрыта или не нашлась. */
   repostsHidden?: boolean;
+  /** Репосты не видны, потому что на ноутбуке ведущего нет входа в TikTok. */
+  repostsNeedLogin?: boolean;
   error?: string;
 }
 

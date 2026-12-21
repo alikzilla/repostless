@@ -1,5 +1,5 @@
 // Источник-заглушка для проверки игры без TikTok: `SCRAPER=mock`.
-// Ник определяет результат: `private…`, `empty…`, `captcha…`, `few…` — соответствующие случаи,
+// Ник определяет результат: `private…`, `empty…`, `captcha…`, `login…`, `few…` — соответствующие случаи,
 // `nolikes…` — лайки скрыты, `onlylikes…` — скрыты репосты, `missing…` — такого ника нет;
 // в нике есть `video` — первый пост будет настоящим видео TikTok;
 // остальные получают 6 репостов и 4 лайка: из демо-набора настоящих видео (data/cache/demo.json, `uv run demo.py`),
@@ -96,6 +96,8 @@ export class MockSource implements RepostSource {
     await new Promise((r) => setTimeout(r, this.delayMs + (hash(nick) % 1500)));
     if (nick.startsWith('private'))
       return { status: 'private', posts: [], error: 'reposts_hidden', tookMs: 1, sources: { reposts: 'private', likes: 'private' }, profile };
+    if (nick.startsWith('login'))
+      return { status: 'login', posts: [], error: 'reposts:tab_missing', tookMs: 1, sources: { reposts: 'login', likes: 'private' }, profile };
     if (nick.startsWith('empty')) return { status: 'empty', posts: [], tookMs: 1, sources: { reposts: 'empty', likes: 'empty' }, profile };
     if (nick.startsWith('captcha')) return { status: 'captcha', posts: [], error: 'captcha', tookMs: 1 };
     const few = nick.startsWith('few');

@@ -28,3 +28,32 @@ describe('профиль из скрапера', () => {
     expect(seen).toEqual([profile, profile]);
   });
 });
+
+describe('вход в TikTok', () => {
+  function counting(result: ScrapeResult) {
+    let calls = 0;
+    const source: RepostSource = {
+      async getReposts(): Promise<ScrapeResult> {
+        calls++;
+        return result;
+      },
+    };
+    return { source, calls: () => calls };
+  }
+
+  it('итог «нужен вход» не кэшируется: после входа поиск пойдёт заново', async () => {
+    const { source, calls } = counting({ status: 'login', posts: [], tookMs: 1, sources: { reposts: 'login', likes: 'private' } });
+    const service = new ScrapeService(source, mkdtempSync(path.join(tmpdir(), 'rg-cache-')), false);
+    await service.get('anya');
+    await service.get('anya');
+    expect(calls()).toBe(2);
+  });
+
+  it('лайков нет, а репостам нужен вход — тоже не кэшируем', async () => {
+    const { source, calls } = counting({ status: 'empty', posts: [], tookMs: 1, sources: { reposts: 'login', likes: 'empty' } });
+    const service = new ScrapeService(source, mkdtempSync(path.join(tmpdir(), 'rg-cache-')), false);
+    await service.get('anya');
+    await service.get('anya');
+    expect(calls()).toBe(2);
+  });
+});

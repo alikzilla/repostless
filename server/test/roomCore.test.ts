@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HostView, PlayerView, Post } from '@rg/shared';
 import * as E from '../src/engine.js';
-import { RoomCore, type Connection, type ConnectionData, type ScrapeRequest } from '../src/room/RoomCore.js';
+import { RoomCore, scrapeInfo, type Connection, type ConnectionData, type ScrapeRequest } from '../src/room/RoomCore.js';
 
 /** Комната в памяти: соединения — массивы сообщений, время двигаем руками. */
 function world() {
@@ -330,5 +330,17 @@ describe('карточка «Это вы?»', () => {
     b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya' });
     w.core.scrapeProfile(ja.playerId, 'anya', profile);
     expect(JSON.stringify(b.view<PlayerView>())).not.toContain(profile.avatar);
+  });
+});
+
+describe('итог поиска на карточке', () => {
+  it('репостам нужен вход в TikTok — карточка это знает', () => {
+    const info = scrapeInfo({ status: 'login', posts: [], sources: { reposts: 'login', likes: 'private' } }, []);
+    expect(info.repostsNeedLogin).toBe(true);
+    expect(info.repostsHidden).toBe(true);
+  });
+  it('репосты просто закрыты — вход не поможет', () => {
+    const info = scrapeInfo({ status: 'private', posts: [], sources: { reposts: 'private', likes: 'private' } }, []);
+    expect(info.repostsNeedLogin).toBeUndefined();
   });
 });

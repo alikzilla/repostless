@@ -95,6 +95,12 @@ export function Lobby({ view, act }: { view: HostView; act: (a: HostAction) => v
               Добавить тестовых игроков, они голосуют сами
             </button>
           )}
+          {view.players.some((p) => p.scrape.status === 'login' || p.scrape.repostsNeedLogin) && (
+            <p className="mt-4 max-w-[68ch] text-sm text-white/60">
+              Чужие репосты TikTok показывает только после входа. На ноутбуке ведущего запустите <code className="text-white/80">npm run login</code>, войдите в
+              TikTok в открывшемся окне и нажмите «Повторить» у игрока.
+            </p>
+          )}
           {view.players.some((p) => p.scrape.status === 'captcha') && (
             <p className="mt-4 max-w-[68ch] text-sm text-white/60">
               «Решить капчу» откроет окно браузера на ноутбуке ведущего. Решите пазл, дальше поиск пойдёт сам.

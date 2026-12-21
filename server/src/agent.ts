@@ -6,6 +6,7 @@
 //   npm run agent          адрес сайта и секрет из .env (REPOSTLESS_URL, AGENT_TOKEN)
 //   npm run agent:demo     демо-набор вместо TikTok, можно добавить ботов
 
+import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
@@ -205,4 +206,24 @@ if (lan) {
 } else {
   console.log(`  Ведущий: ${SITE}/host\n  Окно оставьте открытым: пока оно работает, игра находит репосты.\n`);
 }
+/** Без входа в TikTok скрапер не увидит чужие репосты: предупредить сразу, а не после первого игрока. */
+function warnIfLoggedOut() {
+  if (MOCK) return;
+  const res = spawnSync('uv', ['run', 'scrape.py', '--check-login'], { cwd: path.join(ROOT, 'scraper'), encoding: 'utf8', timeout: 60_000 });
+  if (res.error) {
+    log(`скрапер не запускается: ${res.error.message}. Нужен uv (https://docs.astral.sh/uv/) и \`uv run playwright install chromium\` в scraper/`);
+    return;
+  }
+  let loggedIn: boolean | null = null;
+  try {
+    loggedIn = (JSON.parse(res.stdout.trim().split('\n').pop() ?? '') as { loggedIn?: boolean }).loggedIn ?? null;
+  } catch {
+    log(`не смог проверить вход в TikTok: ${(res.stderr || res.stdout).trim().slice(-300)}`);
+    return;
+  }
+  if (loggedIn) log('вход в TikTok есть');
+  else log('⚠ в браузере скрапера нет входа в TikTok: чужие репосты не будут видны, только лайки. Запустите `npm run login` и войдите в окне.');
+}
+
+warnIfLoggedOut();
 connect();
