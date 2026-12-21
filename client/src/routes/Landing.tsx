@@ -7,9 +7,9 @@ import { FOCUS } from '../host/parts';
 import { LogoMark } from '../ui/kit';
 
 const ROLES = [
-  { to: '/host', title: 'Я ведущий', hint: 'создать комнату и вести игру', tilt: -1.2, lead: true },
-  { to: '/join', title: 'Я играю', hint: 'войти по коду комнаты', tilt: 0.8, lead: false },
-  { to: '/board', title: 'Общий экран', hint: 'лента для телевизора', tilt: -0.6, lead: false },
+  { to: '/host', title: 'Я ведущий', hint: 'создать комнату и вести игру', lead: true },
+  { to: '/join', title: 'Я играю', hint: 'войти по коду комнаты', lead: false },
+  { to: '/board', title: 'Общий экран', hint: 'лента для телевизора', lead: false },
 ] as const;
 
 const RULES = [
@@ -21,11 +21,13 @@ const RULES = [
 
 export default function Landing() {
   return (
-    <div className="min-h-full bg-ink">
-      <div className="mx-auto flex min-h-full max-w-md flex-col justify-center gap-10 px-6 py-12">
-        <header className="space-y-4">
-          <LogoMark size={64} className="text-brand" />
-          <h1 className="font-display text-[clamp(2.5rem,12vw,4rem)] font-extrabold leading-none tracking-tight">{GAME_TITLE}</h1>
+    <div className="grid min-h-full place-items-center bg-ink">
+      <div className="flex w-full max-w-md flex-col gap-10 px-6 py-12">
+        <header className="space-y-4 text-center">
+          <h1 className="flex items-center justify-center gap-[0.3em] font-display text-[clamp(2.1rem,10vw,3.25rem)] font-extrabold leading-none tracking-tight">
+            <LogoMark size={0} className="h-[1.1em] w-auto shrink-0 text-brand" />
+            {GAME_TITLE}
+          </h1>
           <p className="text-lg leading-snug text-white/70">Угадайте, кто из друзей репостнул это видео</p>
         </header>
 
@@ -34,8 +36,7 @@ export default function Landing() {
             <Link
               key={r.to}
               to={r.to}
-              style={{ rotate: `${r.tilt}deg` }}
-              className={`group block rounded-2xl px-5 py-4 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.9)] transition-transform hover:-translate-y-0.5 hover:rotate-0 motion-reduce:transition-none ${FOCUS} ${
+              className={`group block rounded-2xl px-5 py-4 text-center shadow-[0_10px_30px_-12px_rgba(0,0,0,0.9)] transition-transform hover:-translate-y-0.5 motion-reduce:transition-none ${FOCUS} ${
                 r.lead ? 'card-back text-white' : 'bg-paper text-ink'
               }`}
             >
@@ -45,9 +46,9 @@ export default function Landing() {
           ))}
 
           <details className="group rounded-2xl border border-white/12 px-5 py-4 open:pb-5">
-            <summary className={`flex cursor-pointer list-none items-center justify-between rounded-lg font-display text-2xl font-extrabold [&::-webkit-details-marker]:hidden ${FOCUS}`}>
+            <summary className={`relative flex cursor-pointer list-none items-center justify-center rounded-lg font-display text-2xl font-extrabold [&::-webkit-details-marker]:hidden ${FOCUS}`}>
               Как играть
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="transition-transform group-open:rotate-45 motion-reduce:transition-none" aria-hidden>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="absolute right-0 transition-transform group-open:rotate-45 motion-reduce:transition-none" aria-hidden>
                 <path d="M12 5v14M5 12h14" />
               </svg>
             </summary>

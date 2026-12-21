@@ -56,7 +56,6 @@ export function RoomCode({ code, size = 'lg' }: { code: string; size?: 'lg' | 's
           key={i}
           aria-hidden
           className={`grid place-items-center bg-paper font-display font-extrabold text-ink ${tile}`}
-          style={{ rotate: `${[-2, 1.5, -1, 2][i % 4]}deg` }}
         >
           {ch}
         </span>

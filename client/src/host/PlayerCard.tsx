@@ -9,13 +9,6 @@ import { foundText, ICON, LABEL } from '../board/ScrapeBadge';
 import { Avatar } from '../ui/kit';
 import { FOCUS } from './parts';
 
-/** Небольшой наклон, как у разложенных на столе карт; у каждого игрока свой. */
-function tilt(id: string): number {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return ((h % 5) - 2) * 0.6;
-}
-
 export function PlayerCard({ p, act }: { p: PublicPlayer; act: (a: HostAction) => void }) {
   const busy = p.scrape.status === 'queued' || p.scrape.status === 'running';
   const few = p.scrape.status === 'ok' && p.scrape.count < 3;
@@ -41,7 +34,7 @@ export function PlayerCard({ p, act }: { p: PublicPlayer; act: (a: HostAction) =
     ) : null;
 
   return (
-    <li style={{ rotate: `${tilt(p.id)}deg` }} className={p.connected ? '' : 'opacity-50'}>
+    <li className={p.connected ? '' : 'opacity-50'}>
       <article
         className={`relative flex min-h-[15.5rem] flex-col rounded-2xl p-4 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.8)] ${
           faceDown ? 'card-back text-white' : 'bg-paper text-ink'
