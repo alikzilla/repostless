@@ -154,6 +154,8 @@ describe('комната по проводу', () => {
     const host = w.connect();
     host.ask('host:attach', { code: 'ABCD', hostToken: 'host' });
     expect(host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'addBots' } }).ok).toBe(true);
+    // Ботам подтверждать ник нечем: их карточки сразу лицом вверх.
+    expect(host.view<HostView>().players.every((p) => p.confirmed)).toBe(true);
     for (const [i, s] of w.scrapes.entries())
       w.core.scrapeDone(s.playerId, s.nick, { status: 'ok', posts: w.posts(`p${i}`) }, { online: true, mock: true });
     host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'start' } });

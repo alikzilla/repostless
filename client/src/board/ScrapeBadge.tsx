@@ -1,7 +1,7 @@
 import { LIKES, plural, POSTS, REPOSTS, type ScrapeInfo } from '@rg/shared';
 import { Spinner } from '../ui/kit';
 
-const LABEL: Record<ScrapeInfo['status'], string> = {
+export const LABEL: Record<ScrapeInfo['status'], string> = {
   queued: 'в очереди',
   running: 'ищем репосты и лайки',
   ok: '',
@@ -12,7 +12,7 @@ const LABEL: Record<ScrapeInfo['status'], string> = {
   error: 'ошибка',
 };
 
-const ICON: Record<ScrapeInfo['status'], string> = {
+export const ICON: Record<ScrapeInfo['status'], string> = {
   queued: '⏳',
   running: '⏳',
   ok: '✅',

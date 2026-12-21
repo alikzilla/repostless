@@ -346,7 +346,7 @@ export class RoomCore {
     for (const name of names) {
       if (added >= 3 || room.players.length >= MAX_PLAYERS) break;
       if (room.players.some((p) => p.name === name)) continue;
-      const p = this.join(name, `bot_${name}`);
+      const p = this.join(name, `bot_${name}`, true);
       p.bot = true;
       p.connected = true;
       added++;
