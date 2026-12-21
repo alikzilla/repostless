@@ -1,8 +1,8 @@
 // Проекции по ролям. Главное правило: владелец текущего поста не попадает
 // ни в одну проекцию до раскрытия, кроме флага `mine` у самого владельца.
 
-import type { BoardRound, BoardView, HostView, PlayerView, PublicPlayer } from '@rg/shared';
-import { currentItem, eligibleVoters, kindOf, places, planPool, poolOptions, startCheck, type Room } from './engine.js';
+import type { AgentInfo, BoardRound, BoardView, HostView, PlayerView, PostOwner, PublicPlayer } from '@rg/shared';
+import { currentItem, eligibleVoters, kindOf, places, planPool, poolOptions, startCheck, type PoolItem, type Room } from './engine.js';
 
 function publicPlayers(room: Room): PublicPlayer[] {
   return room.players.map((p) => ({
@@ -16,18 +16,24 @@ function publicPlayers(room: Room): PublicPlayer[] {
   }));
 }
 
+function ownersOf(room: Room, item: PoolItem): PostOwner[] {
+  return item.ownerIds.map((id) => ({
+    id,
+    name: room.players.find((p) => p.id === id)?.name ?? '?',
+    kind: item.kinds[id] ?? kindOf(item.post),
+  }));
+}
+
 function boardRound(room: Room): BoardRound | null {
   const r = room.round;
   const item = currentItem(room);
   if (!r || !item) return null;
-  const owner = item.ownerId;
-  // Счётчик голосов: без имён; голос владельца для вида считается как обычный,
+  const owners = item.ownerIds;
+  // Счётчик голосов: без имён; голоса владельцев для вида считаются как обычные,
   // иначе «4 из 5» при пяти подключённых выдало бы, что пятый — владелец.
-  const ownerConnected = room.players.some((p) => p.id === owner && p.connected);
-  const eligible = eligibleVoters(room).length + (ownerConnected ? 1 : 0);
-  const voted = Object.keys(r.votes).filter(
-    (id) => id === owner ? ownerConnected : room.players.some((p) => p.id === id && p.connected),
-  ).length;
+  const connectedOwners = room.players.filter((p) => owners.includes(p.id) && p.connected).length;
+  const eligible = eligibleVoters(room).length + connectedOwners;
+  const voted = Object.keys(r.votes).filter((id) => room.players.some((p) => p.id === id && p.connected)).length;
   return {
     index: r.index,
     total: room.pool.length,
@@ -40,13 +46,13 @@ function boardRound(room: Room): BoardRound | null {
     eligible,
     reveal: r.revealed
       ? {
-          ownerId: owner,
+          owners: ownersOf(room, item),
           votes: Object.entries(r.votes)
-            .filter(([voterId]) => voterId !== owner)
+            .filter(([voterId]) => !owners.includes(voterId))
             .map(([voterId, v]) => ({ voterId, targetId: v.targetId })),
           gains: { ...r.gains },
-          fooled: Object.entries(r.votes).filter(([id, v]) => id !== owner && v.targetId !== owner).length,
-          voters: Object.keys(r.votes).filter((id) => id !== owner).length,
+          fooled: Object.entries(r.votes).filter(([id, v]) => !owners.includes(id) && !owners.includes(v.targetId)).length,
+          voters: Object.keys(r.votes).filter((id) => !owners.includes(id)).length,
         }
       : null,
   };
@@ -54,8 +60,9 @@ function boardRound(room: Room): BoardRound | null {
 
 function poolPreview(room: Room): number {
   if (room.phase !== 'lobby') return room.pool.length;
-  let n = 0;
-  for (const posts of planPool(room.players, room.settings.perPlayer, poolOptions(room)).take.values()) n += posts.length;
+  const { take, shared } = planPool(room.players, room.settings.perPlayer, poolOptions(room));
+  let n = shared.length;
+  for (const posts of take.values()) n += posts.length;
   return n;
 }
 
@@ -73,10 +80,17 @@ export function boardView(room: Room): BoardView {
   };
 }
 
-export function hostView(room: Room, mock = false): HostView {
+export function hostView(room: Room, agent: AgentInfo = { online: false, mock: false }): HostView {
   const why = room.phase === 'lobby' ? startCheck(room) : null;
   const { role: _role, ...rest } = boardView(room);
-  return { ...rest, role: 'host', canStart: room.phase === 'lobby' && why === null, startHint: why, mock };
+  return {
+    ...rest,
+    role: 'host',
+    canStart: room.phase === 'lobby' && why === null,
+    startHint: why,
+    mock: agent.mock,
+    agentOnline: agent.online,
+  };
 }
 
 export function playerView(room: Room, playerId: string): PlayerView | null {
@@ -87,9 +101,10 @@ export function playerView(room: Room, playerId: string): PlayerView | null {
   const item = currentItem(room);
   let round: PlayerView['round'] = null;
   if (r && item) {
-    const mine = item.ownerId === me.id;
+    const owners = item.ownerIds;
+    const mine = owners.includes(me.id);
     const myVote = r.votes[me.id]?.targetId ?? null;
-    const voters = Object.keys(r.votes).filter((id) => id !== item.ownerId);
+    const voters = Object.keys(r.votes).filter((id) => !owners.includes(id));
     round = {
       index: r.index,
       total: room.pool.length,
@@ -98,14 +113,16 @@ export function playerView(room: Room, playerId: string): PlayerView | null {
       pausedRemaining: r.pausedRemaining,
       timerMs: room.settings.timerSec * 1000,
       mine,
-      kind: kindOf(item.post),
+      kind: mine ? (item.kinds[me.id] ?? kindOf(item.post)) : kindOf(item.post),
+      // Пост не выдаёт владельца: доска показывает его всем. На телефон — только в онлайне.
+      post: room.settings.watch === 'phones' ? item.post : null,
       myVote,
       result: r.revealed
         ? {
-            ownerId: item.ownerId,
-            correct: !mine && myVote === item.ownerId,
+            owners: ownersOf(room, item),
+            correct: !mine && myVote !== null && owners.includes(myVote),
             gain: r.gains[me.id] ?? 0,
-            fooled: voters.filter((id) => r.votes[id]!.targetId !== item.ownerId).length,
+            fooled: voters.filter((id) => !owners.includes(r.votes[id]!.targetId)).length,
             voters: voters.length,
           }
         : null,

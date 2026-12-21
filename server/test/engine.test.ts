@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Post } from '@rg/shared';
+import { ownersPhrase, type Post } from '@rg/shared';
 import * as E from '../src/engine.js';
 import { boardView, hostView, playerView } from '../src/projections.js';
 
@@ -29,10 +29,28 @@ function room(players: E.Player[]): E.Room {
 }
 
 describe('пул', () => {
-  it('выкидывает пост, который есть у двух игроков, у обоих', () => {
-    const { take } = E.planPool([player('a', ['x', 'a1', 'a2', 'a3']), player('b', ['x', 'b1', 'b2', 'b3'])], 6);
+  it('пост, который есть у двух игроков, уходит из их своих постов в общий раунд', () => {
+    const { take, shared } = E.planPool([player('a', ['x', 'a1', 'a2', 'a3']), player('b', ['x', 'b1', 'b2', 'b3'])], 6);
     expect(take.get('a')!.map((p) => p.id)).toEqual(['a1', 'a2', 'a3']);
     expect(take.get('b')!.map((p) => p.id)).toEqual(['b1', 'b2', 'b3']);
+    expect(shared.map((it) => [it.post.id, it.ownerIds])).toEqual([['x', ['a', 'b']]]);
+  });
+
+  it('общих раундов не больше половины k, самые свежие', () => {
+    const a = player('a', ['s1', 's2', 's3', 's4', 'a1', 'a2', 'a3', 'a4']);
+    const b = player('b', ['s1', 's2', 's3', 's4', 'b1', 'b2', 'b3', 'b4']);
+    for (const p of [a, b]) for (const pst of p.posts) pst.createTime = Number(pst.id.slice(1)) * (pst.id.startsWith('s') ? 10 : 1);
+    const { k, shared } = E.planPool([a, b], 4);
+    expect(k).toBe(4);
+    expect(shared.map((it) => it.post.id)).toEqual(['s4', 's3']);
+  });
+
+  it('у игрока все посты общие: свои раунды пусты, но общие идут в игру', () => {
+    const r = room([player('a', ['x', 'y', 'z', 'a1', 'a2', 'a3']), player('b', ['x', 'y', 'z'])]);
+    r.settings.perPlayer = 6;
+    expect(E.startCheck(r)).toBeNull();
+    E.startGame(r, 0, seq(0.3));
+    expect(r.pool.filter((it) => it.ownerIds.length === 2).length).toBeGreaterThan(0);
   });
 
   it('k = минимум среди тех, у кого не меньше трёх, и не больше настройки', () => {
@@ -56,13 +74,13 @@ describe('пул', () => {
       let x = s + 1;
       const rng = () => ((x = (x * 16807) % 2147483647) / 2147483647);
       const items = [
-        ...['1', '2', '3', '4'].map((id) => ({ post: post(id), ownerId: 'a' })),
-        ...['5', '6', '7'].map((id) => ({ post: post(id), ownerId: 'b' })),
-        ...['8', '9'].map((id) => ({ post: post(id), ownerId: 'c' })),
+        ...['1', '2', '3', '4'].map((id) => ({ post: post(id), ownerIds: ['a'], kinds: {} })),
+        ...['5', '6', '7'].map((id) => ({ post: post(id), ownerIds: ['b'], kinds: {} })),
+        ...['8', '9'].map((id) => ({ post: post(id), ownerIds: ['c'], kinds: {} })),
       ];
       const out = E.shufflePool(items, rng);
       expect(out).toHaveLength(9);
-      for (let i = 1; i < out.length; i++) expect(out[i]!.ownerId).not.toBe(out[i - 1]!.ownerId);
+      for (let i = 1; i < out.length; i++) expect(out[i]!.ownerIds).not.toEqual(out[i - 1]!.ownerIds);
     }
   });
 });
@@ -85,7 +103,7 @@ describe('раунд и очки', () => {
   it('за себя нельзя, голос не меняется', () => {
     const r = started();
     E.openVote(r, 2000);
-    const owner = E.currentItem(r)!.ownerId;
+    const owner = E.currentItem(r)!.ownerIds[0]!;
     const other = r.players.find((p) => p.id !== owner)!;
     expect(() => E.vote(r, other.id, other.id, 2000, 2000)).toThrow();
     E.vote(r, other.id, owner, 2000, 2000);
@@ -95,7 +113,7 @@ describe('раунд и очки', () => {
   it('быстрый верный ответ ~1000, владелец +250 за каждого обманутого', () => {
     const r = started();
     E.openVote(r, 2000);
-    const owner = E.currentItem(r)!.ownerId;
+    const owner = E.currentItem(r)!.ownerIds[0]!;
     const [x, y] = r.players.filter((p) => p.id !== owner);
     E.vote(r, x!.id, owner, 2000, 2000); // мгновенно и верно
     E.vote(r, y!.id, x!.id, 12_000, 12_000); // мимо
@@ -115,7 +133,7 @@ describe('раунд и очки', () => {
   it('метка клиента обрезается окном голосования', () => {
     const r = started();
     E.openVote(r, 2000);
-    const owner = E.currentItem(r)!.ownerId;
+    const owner = E.currentItem(r)!.ownerIds[0]!;
     const x = r.players.find((p) => p.id !== owner)!;
     E.vote(r, x.id, owner, 0, 5000); // клиент «нажал» до открытия
     expect(r.round!.votes[x.id]!.at).toBe(2000);
@@ -162,15 +180,17 @@ describe('секретность', () => {
     const r = room([player('a', ['a1', 'a2', 'a3']), player('b', ['b1', 'b2', 'b3']), player('c', ['c1', 'c2', 'c3'])]);
     E.startGame(r, 0, seq(0.3, 0.7));
     E.openVote(r, 100);
-    const owner = E.currentItem(r)!.ownerId;
+    const owner = E.currentItem(r)!.ownerIds[0]!;
     for (const v of [boardView(r), hostView(r)]) {
       const json = JSON.stringify(v);
       expect(json).not.toContain('ownerId');
+      expect(json).not.toContain('"owners"');
       expect(v.round!.reveal).toBeNull();
     }
     const views = r.players.map((p) => playerView(r, p.id)!);
     for (const v of views) {
       expect(JSON.stringify(v)).not.toContain('ownerId');
+      expect(JSON.stringify(v)).not.toContain('"owners"');
       expect(v.round!.mine).toBe(v.me.id === owner);
     }
     // Пул по игрокам на клиент не уходит никогда.
@@ -186,7 +206,7 @@ describe('секретность', () => {
     const r = room([player('a', ['a1', 'a2', 'a3']), player('b', ['b1', 'b2', 'b3']), player('c', ['c1', 'c2', 'c3'])]);
     E.startGame(r, 0, seq(0.3));
     E.openVote(r, 100);
-    const owner = E.currentItem(r)!.ownerId;
+    const owner = E.currentItem(r)!.ownerIds[0]!;
     const x = r.players.find((p) => p.id !== owner)!;
     expect(boardView(r).round!.eligible).toBe(3);
     E.vote(r, owner, x.id, 200, 200);
@@ -198,8 +218,8 @@ describe('секретность', () => {
     const r = room([player('a', ['a1', 'a2', 'a3']), player('b', ['b1', 'b2', 'b3'])]);
     E.startGame(r, 0, seq(0.3));
     E.reveal(r, 100);
-    const owner = E.currentItem(r)!.ownerId;
-    expect(boardView(r).round!.reveal!.ownerId).toBe(owner);
+    const owner = E.currentItem(r)!.ownerIds[0]!;
+    expect(boardView(r).round!.reveal!.owners.map((o) => o.id)).toEqual([owner]);
   });
 });
 
@@ -222,11 +242,17 @@ describe('лайки и режимы', () => {
     expect(ids('both', 4)).toEqual(['a1', 'al1', 'a2', 'al2']);
   });
 
-  it('видео, которое лайкнул один, а репостнул другой, выкидывается у обоих', () => {
+  it('видео, которое лайкнул один, а репостнул другой: общий раунд в режиме «всё вместе»', () => {
     const players = [mixed('a', ['x', 'a1', 'a2', 'a3'], []), mixed('b', ['b1', 'b2', 'b3'], ['x'])];
-    const { take } = E.planPool(players, 6, { source: 'both' });
+    const { take, shared } = E.planPool(players, 6, { source: 'both' });
     expect(take.get('a')!.map((p) => p.id)).not.toContain('x');
     expect(take.get('b')!.map((p) => p.id)).not.toContain('x');
+    expect(shared).toHaveLength(1);
+    expect(shared[0]!.kinds).toEqual({ a: 'repost', b: 'like' });
+    // В «Репостах» чужой лайк не в счёт: видео остаётся своим репостом у a.
+    const reposts = E.planPool(players, 6, { source: 'reposts' });
+    expect(reposts.take.get('a')!.map((p) => p.id)).toContain('x');
+    expect(reposts.shared).toHaveLength(0);
   });
 
   it('игрок видит, репост это или лайк', () => {
@@ -240,6 +266,74 @@ describe('лайки и режимы', () => {
     const r = room([player('a', ['1', '2', '3']), player('b', ['4', '5', '6'])]);
     r.settings.source = 'likes';
     expect(E.startCheck(r)).toBe('Ни у кого нет лайков');
+  });
+});
+
+describe('общий пост', () => {
+  /** Комната, где первым раундом идёт пост `x`, который есть у a и b. */
+  function sharedRound() {
+    const r = room([player('a', ['x', 'a1', 'a2', 'a3']), player('b', ['x', 'b1', 'b2', 'b3']), player('c', ['c1', 'c2', 'c3']), player('d', ['d1', 'd2', 'd3'])]);
+    E.startGame(r, 0, seq(0.5));
+    const i = r.pool.findIndex((it) => it.ownerIds.length > 1);
+    const [it] = r.pool.splice(i, 1);
+    r.pool.unshift(it!);
+    r.round!.index = 0;
+    E.openVote(r, 1000);
+    return r;
+  }
+
+  it('верен голос за любого из владельцев, оба владельца получают за каждого обманутого', () => {
+    const r = sharedRound();
+    expect(E.currentItem(r)!.ownerIds).toEqual(['a', 'b']);
+    E.vote(r, 'c', 'b', 1000, 1000); // верно: b тоже владелец
+    E.vote(r, 'd', 'c', 1000, 1000); // мимо
+    E.vote(r, 'a', 'c', 1000, 1000); // владельцы — для вида
+    expect(r.phase).toBe('round');
+    E.vote(r, 'b', 'a', 1000, 1000); // голос владельца за другого владельца тоже не считается
+    expect(r.phase).toBe('reveal');
+    expect(r.round!.gains).toEqual({ c: 1000, a: 250, b: 250 });
+  });
+
+  it('оба владельца видят «это твой», до раскрытия никто не знает, что владельцев двое', () => {
+    const r = sharedRound();
+    const views = r.players.map((p) => playerView(r, p.id)!);
+    expect(views.map((v) => v.round!.mine)).toEqual([true, true, false, false]);
+    for (const v of [boardView(r), hostView(r), ...views]) expect(JSON.stringify(v)).not.toContain('"owners"');
+    expect(boardView(r).round!.eligible).toBe(4);
+  });
+
+  it('после раскрытия видны оба владельца и как каждый отметил пост', () => {
+    const r = sharedRound();
+    E.reveal(r, 5000);
+    expect(boardView(r).round!.reveal!.owners).toEqual([
+      { id: 'a', name: 'A', kind: 'repost' },
+      { id: 'b', name: 'B', kind: 'repost' },
+    ]);
+    const c = playerView(r, 'c')!.round!.result!;
+    expect(c.owners.map((o) => o.id)).toEqual(['a', 'b']);
+  });
+
+  it('подпись владельцев', () => {
+    expect(ownersPhrase([{ name: 'Аня', kind: 'repost' }])).toBe('Аня репостнул(а)');
+    expect(ownersPhrase([{ name: 'Аня', kind: 'repost' }, { name: 'Боря', kind: 'repost' }])).toBe('Аня и Боря репостнули');
+    expect(ownersPhrase([{ name: 'Аня', kind: 'repost' }, { name: 'Боря', kind: 'like' }])).toBe('Аня репостнул(а), Боря лайкнул(а)');
+  });
+});
+
+describe('где смотрят посты', () => {
+  it('пост уходит на телефоны только в режиме «Каждый на телефоне»', () => {
+    const r = room([player('a', ['a1', 'a2', 'a3']), player('b', ['b1', 'b2', 'b3'])]);
+    E.startGame(r, 0, seq(0.5));
+    expect(playerView(r, 'a')!.round!.post).toBeNull();
+    r.settings.watch = 'phones';
+    expect(playerView(r, 'a')!.round!.post!.id).toBe(E.currentItem(r)!.post.id);
+  });
+
+  it('режим меняется только в лобби', () => {
+    const r = room([player('a', ['a1', 'a2', 'a3']), player('b', ['b1', 'b2', 'b3'])]);
+    E.updateSettings(r, { watch: 'phones' });
+    expect(r.settings.watch).toBe('phones');
+    expect(() => E.updateSettings(r, { watch: 'tv' as 'board' })).toThrow();
   });
 });
 
@@ -303,5 +397,13 @@ describe('ещё одна партия', () => {
     expect(r.used).toEqual([]);
     expect(r.gameNo).toBe(1);
     expect(r.settings.source).toBe('both');
+    expect(r.settings.watch).toBe('board');
+  });
+
+  it('старый пул с одним владельцем читается как пул с ownerIds', () => {
+    const r = room([]);
+    r.pool = [{ post: post('p'), ownerId: 'a' } as unknown as E.PoolItem];
+    E.upgradeRoom(r);
+    expect(r.pool[0]).toEqual({ post: post('p'), ownerIds: ['a'], kinds: { a: 'repost' } });
   });
 });

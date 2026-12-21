@@ -1,13 +1,14 @@
 // Телефон игрока: плашки «🔁 Имя» прижаты к низу экрана, под большой палец.
 // Экран владельца поста выглядит так же, отличается только бледная строка-подсказка.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { KIND_QUESTION, KIND_VERB, KIND_YOURS, type PlayerView } from '@rg/shared';
+import { KIND_QUESTION, KIND_YOURS, ownersPhrase, type PlayerView } from '@rg/shared';
+import { FeedSlide } from '../board/Feed';
 import { ScrapeBadge } from '../board/ScrapeBadge';
 import { call, serverNow, socket, store, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
 import { Avatar, ConnectionBanner, KindIcon, Logo } from '../ui/kit';
-import { sfx } from '../ui/sounds';
+import { sfx, unlockAudio } from '../ui/sounds';
 import { PLAYER_KEY, type PlayerSession } from './Join';
 
 export default function Play() {
@@ -136,7 +137,7 @@ function Round({ view, session }: { view: PlayerView; session: PlayerSession }) 
   };
 
   const others = view.others;
-  const ownerName = round.result ? (others.find((o) => o.id === round.result!.ownerId)?.name ?? view.me.name) : null;
+  const compact = !!round.post;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -157,37 +158,42 @@ function Round({ view, session }: { view: PlayerView; session: PlayerSession }) 
         </div>
       )}
 
+      {/* Онлайн: пост прямо на телефоне, общий экран не нужен */}
+      {round.post && <PhonePost view={view} round={round} />}
+
       {/* Середина: статус */}
-      <div className="my-auto py-6 text-center">
+      <div className={compact ? 'py-3 text-center' : 'my-auto py-6 text-center'}>
         {round.result ? (
-          <Result round={round} ownerName={ownerName!} />
+          <Result round={round} compact={compact} />
         ) : voted ? (
-          <div className="pop-in space-y-2">
-            <div className="text-2xl font-display font-extrabold">Голос принят</div>
+          <div className="pop-in space-y-1">
+            <div className={`${compact ? 'text-lg' : 'text-2xl'} font-display font-extrabold`}>Голос принят</div>
             <div className="text-dim">Ждём остальных</div>
           </div>
         ) : (
-          <div className="space-y-2">
-            <div className="text-2xl font-display font-extrabold">{KIND_QUESTION[round.kind]}</div>
-            <div className="text-dim">{round.voteOpen ? 'Смотрите на экран и жмите' : 'Голосование вот-вот откроется'}</div>
+          <div className="space-y-1">
+            <div className={`${compact ? 'text-lg' : 'text-2xl'} font-display font-extrabold`}>{KIND_QUESTION[round.kind]}</div>
+            {!compact && <div className="text-dim">{round.voteOpen ? 'Смотрите на экран и жмите' : 'Голосование вот-вот откроется'}</div>}
           </div>
         )}
         {err && <p className="mt-3 text-sm text-brand">{err}</p>}
       </div>
 
       {/* Низ: плашки под большой палец */}
-      <div className="space-y-2.5">
-        {round.mine && !round.result && <p className="text-center text-sm text-white/35">это твой — ткни кого-нибудь для вида</p>}
+      <div className={compact ? 'grid grid-cols-2 gap-2' : 'space-y-2.5'}>
+        {round.mine && !round.result && (
+          <p className={`text-center text-sm text-white/35 ${compact ? 'col-span-2' : ''}`}>это твой — ткни кого-нибудь для вида</p>
+        )}
         {others.map((o) => {
           const chosen = voted === o.id;
-          const isOwner = round.result?.ownerId === o.id;
+          const isOwner = !!round.result?.owners.some((w) => w.id === o.id);
           return (
             <button
               key={o.id}
               type="button"
               onClick={() => vote(o.id)}
               disabled={!!voted || !round.voteOpen || !!round.result}
-              className={`flex w-full items-center gap-3 rounded-2xl px-4 py-4 text-left text-lg font-bold transition-all active:scale-[0.98] ${
+              className={`flex w-full items-center gap-3 rounded-2xl text-left font-bold transition-all active:scale-[0.98] ${compact ? 'px-3 py-3 text-base' : 'px-4 py-4 text-lg'} ${
                 round.result
                   ? isOwner
                     ? 'bg-brand text-white'
@@ -205,7 +211,7 @@ function Round({ view, session }: { view: PlayerView; session: PlayerSession }) 
             >
               <KindIcon kind={round.kind} size={20} />
               <span className="flex-1 truncate">{o.name}</span>
-              {chosen && <span className="text-sm font-semibold opacity-80">ваш выбор</span>}
+              {chosen && !compact && <span className="text-sm font-semibold opacity-80">ваш выбор</span>}
             </button>
           );
         })}
@@ -214,30 +220,63 @@ function Round({ view, session }: { view: PlayerView; session: PlayerSession }) 
   );
 }
 
-function Result({ round, ownerName }: { round: NonNullable<PlayerView['round']>; ownerName: string }) {
+/** Пост на телефоне игрока: тот же слайд, что на доске, только поменьше. */
+function PhonePost({ view, round }: { view: PlayerView; round: NonNullable<PlayerView['round']> }) {
+  const post = round.post!;
+  const [soundOn, setSoundOn] = useState(false);
+  const reported = useRef<number | null>(null);
+  const onPlaying = useCallback(() => {
+    if (reported.current === round.index) return;
+    reported.current = round.index;
+    // Пост заиграл: можно открывать голосование, как по сигналу доски.
+    socket.emit('board:playing', { code: view.code, index: round.index });
+  }, [round.index, view.code]);
+  const label = round.result ? ownersPhrase(round.result.owners) : null;
+  return (
+    <div className="relative mt-3 min-h-[38dvh] flex-1 overflow-hidden rounded-2xl bg-black">
+      <FeedSlide key={`${round.index}:${post.id}`} post={post} active soundOn={soundOn} revealLabel={label} onPlaying={onPlaying} onError={() => {}} />
+      {!soundOn && (
+        <button
+          type="button"
+          onClick={() => {
+            unlockAudio();
+            setSoundOn(true);
+          }}
+          className="absolute left-3 top-3 z-10 rounded-full bg-white/90 px-3 py-1.5 text-sm font-bold text-black"
+        >
+          🔊 Звук
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Result({ round, compact }: { round: NonNullable<PlayerView['round']>; compact: boolean }) {
   const r = round.result!;
+  const big = compact ? 'text-2xl' : 'text-4xl';
   if (round.mine)
     return (
-      <div className="pop-in space-y-2">
-        <div className="text-sm uppercase tracking-widest text-dim">{KIND_YOURS[round.kind]}</div>
-        <div className="text-3xl font-display font-extrabold">
+      <div className="pop-in space-y-1">
+        <div className="text-sm uppercase tracking-widest text-dim">
+          {KIND_YOURS[round.kind]}
+          {r.owners.length > 1 && `, и не только ваш: ${ownersPhrase(r.owners)}`}
+        </div>
+        <div className={`${compact ? 'text-2xl' : 'text-3xl'} font-display font-extrabold`}>
           Обманули {r.fooled} из {r.voters}
         </div>
         <div className="text-2xl font-bold text-brand-2">+{r.gain}</div>
       </div>
     );
   return (
-    <div className="pop-in space-y-2">
-      <div className="text-sm uppercase tracking-widest text-dim">
-        {KIND_VERB[round.kind]} {ownerName}
-      </div>
+    <div className="pop-in space-y-1">
+      <div className="text-sm uppercase tracking-widest text-dim">{ownersPhrase(r.owners)}</div>
       {r.correct ? (
         <>
-          <div className="text-4xl font-display font-extrabold">Верно</div>
+          <div className={`${big} font-display font-extrabold`}>Верно</div>
           <div className="text-2xl font-bold text-brand-2">+{r.gain}</div>
         </>
       ) : (
-        <div className="text-4xl font-display font-extrabold text-white/70">{round.myVote ? 'Мимо' : 'Не успели'}</div>
+        <div className={`${big} font-display font-extrabold text-white/70`}>{round.myVote ? 'Мимо' : 'Не успели'}</div>
       )}
     </div>
   );

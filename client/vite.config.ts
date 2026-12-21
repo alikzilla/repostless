@@ -2,15 +2,17 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 
-const server = 'http://localhost:3000';
+// В разработке сайт (wrangler dev) на :8787, клиент — здесь, на :5173.
+const site = 'http://localhost:8787';
 export default defineConfig({
   plugins: [react(), tailwind()],
   server: {
     port: 5173,
     proxy: {
-      '/socket.io': { target: server, ws: true },
-      '/cache': server,
-      '/api': server,
+      '/ws': { target: site, ws: true },
+      '/agent': { target: site, ws: true },
+      '/cache': site,
+      '/api': site,
     },
   },
 });

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { KIND_QUESTION, KIND_VERB, plural, POSTS, type BoardView, type PublicPlayer } from '@rg/shared';
+import { KIND_QUESTION, ownersPhrase, plural, POSTS, type BoardView, type PublicPlayer } from '@rg/shared';
 import { Feed, FeedSlide } from '../board/Feed';
 import { Podium } from '../board/Podium';
 import { ScrapeBadge } from '../board/ScrapeBadge';
@@ -112,7 +112,7 @@ function Lobby({ view }: { view: BoardView }) {
 function Game({ view, soundOn }: { view: BoardView; soundOn: boolean }) {
   const round = view.round!;
   const byId = useMemo(() => new Map(view.players.map((p) => [p.id, p])), [view.players]);
-  const owner = round.reveal ? byId.get(round.reveal.ownerId) : undefined;
+  const revealLabel = round.reveal ? ownersPhrase(round.reveal.owners) : null;
   const reportedFor = useRef<number | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -136,12 +136,12 @@ function Game({ view, soundOn }: { view: BoardView; soundOn: boolean }) {
         post={round.post}
         active={active}
         soundOn={soundOn}
-        revealName={owner?.name ?? null}
+        revealLabel={revealLabel}
         onPlaying={onPlaying}
         onError={setFailed}
       />
     ),
-    [round.post, soundOn, owner?.name, onPlaying],
+    [round.post, soundOn, revealLabel, onPlaying],
   );
 
   return (
@@ -222,21 +222,31 @@ function LeftPanel({ view, byId }: { view: BoardView; byId: Map<string, PublicPl
       ) : (
         <div className="float-up space-y-5">
           <div className="flex items-center gap-4">
-            <Avatar name={byId.get(reveal.ownerId)?.name ?? '?'} size={72} />
+            <div className="flex -space-x-4">
+              {reveal.owners.map((o) => (
+                <Avatar key={o.id} name={o.name} size={72} />
+              ))}
+            </div>
             <div>
               <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-widest text-brand">
-                <KindIcon kind={round.post.kind} size={16} /> {KIND_VERB[round.post.kind ?? 'repost']}
+                <KindIcon kind={round.post.kind} size={16} /> {reveal.owners.length > 1 ? 'общий пост' : 'чей пост'}
               </div>
-              <div className="text-4xl font-display font-extrabold">{byId.get(reveal.ownerId)?.name}</div>
+              <div className="text-3xl font-display font-extrabold">{ownersPhrase(reveal.owners)}</div>
             </div>
           </div>
           <div className="text-xl">
-            Обманул(а) <b>{reveal.fooled}</b> из {reveal.voters}
-            {reveal.gains[reveal.ownerId] ? <span className="text-brand-2"> · +{reveal.gains[reveal.ownerId]}</span> : null}
+            {reveal.owners.length > 1 ? 'Обманули' : 'Обманул(а)'} <b>{reveal.fooled}</b> из {reveal.voters}
+            {reveal.gains[reveal.owners[0]!.id] ? (
+              <span className="text-brand-2">
+                {' '}
+                · +{reveal.gains[reveal.owners[0]!.id]}
+                {reveal.owners.length > 1 ? ' каждому' : ''}
+              </span>
+            ) : null}
           </div>
           <ul className="space-y-2">
             {reveal.votes.map((v) => {
-              const right = v.targetId === reveal.ownerId;
+              const right = reveal.owners.some((o) => o.id === v.targetId);
               return (
                 <li key={v.voterId} className="flex items-center gap-3 rounded-xl bg-white/8 px-3 py-2 text-lg">
                   <span className="font-semibold">{byId.get(v.voterId)?.name}</span>

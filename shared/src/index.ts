@@ -12,6 +12,30 @@ export const KIND_VERB: Record<PostKind, string> = { repost: 'репостнул
 export const KIND_QUESTION: Record<PostKind, string> = { repost: 'Чей это репост?', like: 'Чей это лайк?' };
 export const KIND_YOURS: Record<PostKind, string> = { repost: 'это был ваш репост', like: 'это был ваш лайк' };
 export const SOURCE_LABEL: Record<SourceMode, string> = { reposts: 'Репосты', likes: 'Лайки', both: 'Всё вместе' };
+const KIND_VERB_MANY: Record<PostKind, string> = { repost: 'репостнули', like: 'лайкнули' };
+
+/** Где смотрят посты: на общем экране (все в одной комнате) или каждый на своём телефоне (онлайн). */
+export type WatchMode = 'board' | 'phones';
+export const WATCH_LABEL: Record<WatchMode, string> = { board: 'На общем экране', phones: 'Каждый на телефоне' };
+
+/** Владелец поста для подписи «… репостнул(а)». */
+export interface PostOwner {
+  id: string;
+  name: string;
+  kind: PostKind;
+}
+
+/** «Аня репостнул(а)», «Аня и Боря репостнули», «Аня репостнул(а), Боря лайкнул(а)». */
+export function ownersPhrase(owners: Pick<PostOwner, 'name' | 'kind'>[]): string {
+  if (owners.length === 0) return '';
+  if (owners.length === 1) return `${owners[0]!.name} ${KIND_VERB[owners[0]!.kind]}`;
+  const kinds = new Set(owners.map((o) => o.kind));
+  if (kinds.size === 1) {
+    const names = owners.map((o) => o.name);
+    return `${names.slice(0, -1).join(', ')} и ${names.at(-1)} ${KIND_VERB_MANY[owners[0]!.kind]}`;
+  }
+  return owners.map((o) => `${o.name} ${KIND_VERB[o.kind]}`).join(', ');
+}
 
 /** «1 пост», «3 поста», «5 постов». */
 export function plural(n: number, [one, few, many]: [string, string, string]): string {
@@ -80,9 +104,11 @@ export interface Settings {
   timerSec: number;
   /** Угадываем репосты, лайки или всё вместе. */
   source: SourceMode;
+  /** Где смотрят посты: на общем экране или каждый на своём телефоне. */
+  watch: WatchMode;
 }
 
-export const DEFAULT_SETTINGS: Settings = { perPlayer: 6, timerSec: 20, source: 'both' };
+export const DEFAULT_SETTINGS: Settings = { perPlayer: 6, timerSec: 20, source: 'both', watch: 'board' };
 export const PER_PLAYER_RANGE = [3, 8] as const;
 export const TIMER_RANGE = [10, 60] as const;
 
@@ -100,7 +126,8 @@ export interface PublicPlayer {
 }
 
 export interface RevealInfo {
-  ownerId: string;
+  /** Владельцы поста: у общего поста их несколько, верен голос за любого. */
+  owners: PostOwner[];
   votes: { voterId: string; targetId: string }[];
   gains: Record<string, number>;
   /** Сколько проголосовавших не угадали (владелец не считается). */
@@ -143,8 +170,10 @@ export interface HostView extends Omit<BoardView, 'role'> {
   role: 'host';
   canStart: boolean;
   startHint: string | null;
-  /** Сервер запущен с заглушкой вместо скрапера. */
+  /** Ноутбук ведущего запущен в демо-режиме: посты из демо-набора, можно добавить ботов. */
   mock: boolean;
+  /** Ноутбук ведущего на связи: без него репосты не ищутся. */
+  agentOnline: boolean;
 }
 
 export interface PlayerRound {
@@ -158,9 +187,12 @@ export interface PlayerRound {
   mine: boolean;
   /** Репост или лайк: «Чей это репост?» / «Чей это лайк?». */
   kind: PostKind;
+  /** Сам пост: в режиме «Каждый на телефоне», иначе его показывает общий экран. */
+  post: Post | null;
   myVote: string | null;
   result: null | {
-    ownerId: string;
+    /** Владельцы: у общего поста их несколько. */
+    owners: PostOwner[];
     correct: boolean;
     gain: number;
     fooled: number;
@@ -199,6 +231,13 @@ export type HostAction =
   /** Только в режиме заглушки: тестовые игроки, которые голосуют сами. */
   | { type: 'addBots' };
 
+/** Состояние ноутбука ведущего, на котором ищутся репосты. */
+export interface AgentInfo {
+  online: boolean;
+  /** Ноутбук запущен в демо-режиме: посты из демо-набора, можно добавить ботов. */
+  mock: boolean;
+}
+
 // ─── Сокет-события ─────────────────────────────────────────────────
 
 export type Ack<T> = (res: { ok: true; data: T } | { ok: false; error: string }) => void;
@@ -232,3 +271,66 @@ export function normalizeNick(raw: string): string {
 }
 
 export const GAME_TITLE = 'Repostless';
+
+// ─── Провод: сообщения по WebSocket ────────────────────────────────
+// Как в Свояке: своя тонкая обёртка вместо Socket.IO, потому что на Cloudflare
+// комнату держит Durable Object, а он говорит на голом WebSocket.
+// Клиент → сервер: `{ e, d?, i? }` — событие, данные и номер запроса, если нужен ответ.
+// Сервер → клиент: `{ a, r }` — ответ на запрос номер `a`, либо `{ e, d }` — событие.
+
+export interface WireRequest {
+  e: string;
+  d?: unknown;
+  i?: number;
+}
+
+export type WireMessage = { a: number; r: unknown } | { e: string; d: unknown };
+
+/** Код закрытия: комнаты больше нет, переподключаться не нужно. */
+export const CLOSE_ROOM_GONE = 4404;
+
+export function parseWireRequest(raw: string): WireRequest | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  if (typeof record['e'] !== 'string' || record['e'].length > 64) return null;
+  const id = record['i'];
+  if (id !== undefined && (typeof id !== 'number' || !Number.isSafeInteger(id))) return null;
+  return { e: record['e'], ...('d' in record ? { d: record['d'] } : {}), ...(id !== undefined ? { i: id } : {}) };
+}
+
+/** Код комнаты: четыре латинские буквы без I и O. */
+export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+export const isRoomCode = (code: string): boolean => /^[A-HJ-NP-Z]{4}$/.test(code);
+
+// ─── Ноутбук ведущего (агент скрапера) ⇄ облако ───────────────────
+
+/** Задание агенту: найти репосты и лайки игрока. */
+export interface ScrapeJob {
+  id: string;
+  code: string;
+  playerId: string;
+  nick: string;
+  fresh: boolean;
+  headful: boolean;
+}
+
+/** Агент → облако. */
+export type AgentMessage =
+  | { e: 'hello'; d: { mock: boolean; lanUrl: string | null } }
+  | { e: 'started'; d: { jobId: string } }
+  | {
+      e: 'result';
+      d: {
+        jobId: string;
+        status: Exclude<ScrapeStatus, 'queued' | 'running'>;
+        posts: Post[];
+        error?: string;
+        sources?: { reposts?: ScrapeStatus; likes?: ScrapeStatus };
+      };
+    };

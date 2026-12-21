@@ -207,12 +207,13 @@ export interface SlideProps {
   active: boolean;
   soundOn: boolean;
   /** null — «???», иначе имя владельца поста. */
-  revealName: string | null;
+  /** Подпись после раскрытия: «Аня репостнул(а)», «Аня и Боря репостнули». */
+  revealLabel: string | null;
   onPlaying: () => void;
   onError: (msg: string) => void;
 }
 
-export function FeedSlide({ post, active, soundOn, revealName, onPlaying, onError }: SlideProps) {
+export function FeedSlide({ post, active, soundOn, revealLabel, onPlaying, onError }: SlideProps) {
   const [progress, setProgress] = useState(0);
   const author = post.authorNickname || post.authorUniqueId;
   const bg = post.type === 'photo' && post.images[0] ? mediaUrl(post.images[0]) : post.cover;
@@ -258,13 +259,13 @@ export function FeedSlide({ post, active, soundOn, revealName, onPlaying, onErro
         {/* Подпись */}
         <div className="absolute inset-x-0 bottom-5 space-y-1.5 pl-4 pr-20">
           <div
-            key={revealName ?? 'hidden'}
+            key={revealLabel ?? 'hidden'}
             className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold ${
-              revealName ? 'pop-in bg-brand text-white' : 'bg-white/20 text-white backdrop-blur'
+              revealLabel ? 'pop-in bg-brand text-white' : 'bg-white/20 text-white backdrop-blur'
             }`}
           >
             <KindIcon kind={post.kind} size={15} />
-            {`${revealName ?? '???'} ${KIND_VERB[post.kind ?? 'repost']}`}
+            {revealLabel ?? `??? ${KIND_VERB[post.kind ?? 'repost']}`}
           </div>
           <div className="text-shadow text-[17px] font-bold">{author}</div>
           {post.desc && <p className="text-shadow line-clamp-2 text-[15px] leading-snug">{post.desc}</p>}
