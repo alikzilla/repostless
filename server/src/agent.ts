@@ -123,10 +123,11 @@ async function run(job: ScrapeJob) {
       fresh: job.fresh,
       headful: job.headful,
       onStart: () => send({ e: 'started', d: { jobId: job.id } }),
+      onProfile: (profile) => send({ e: 'profile', d: { jobId: job.id, profile } }),
     });
     const posts = res.status === 'ok' ? await uploadMedia(res.posts) : [];
     const status = res.status === 'ok' && posts.length === 0 ? 'empty' : res.status;
-    send({ e: 'result', d: { jobId: job.id, status, posts, ...(res.error ? { error: res.error } : {}), ...(res.sources ? { sources: res.sources } : {}) } });
+    send({ e: 'result', d: { jobId: job.id, status, posts, ...(res.error ? { error: res.error } : {}), ...(res.sources ? { sources: res.sources } : {}), ...(res.profile ? { profile: res.profile } : {}) } });
     log(`@${job.nick}: ${status}, постов ${posts.length}`);
   } catch (e) {
     send({ e: 'result', d: { jobId: job.id, status: 'error', posts: [], error: String(e) } });

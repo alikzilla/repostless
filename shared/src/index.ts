@@ -324,10 +324,18 @@ export interface ScrapeJob {
   headful: boolean;
 }
 
+/** Профиль игрока в TikTok для карточки «Это вы?». */
+export interface ScrapeProfile {
+  nickname: string;
+  avatar: string;
+}
+
 /** Агент → облако. */
 export type AgentMessage =
   | { e: 'hello'; d: { mock: boolean; lanUrl: string | null } }
   | { e: 'started'; d: { jobId: string } }
+  /** Скрапер узнал профиль: приходит раньше итога, задание не закрывает. */
+  | { e: 'profile'; d: { jobId: string; profile: ScrapeProfile } }
   | {
       e: 'result';
       d: {
@@ -336,5 +344,6 @@ export type AgentMessage =
         posts: Post[];
         error?: string;
         sources?: { reposts?: ScrapeStatus; likes?: ScrapeStatus };
+        profile?: ScrapeProfile;
       };
     };

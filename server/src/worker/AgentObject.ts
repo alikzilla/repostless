@@ -97,6 +97,10 @@ export class AgentObject extends DurableObject<Env> {
       await room.scrapeStarted(job.playerId, job.nick);
       return;
     }
+    if (msg.e === 'profile') {
+      await room.scrapeProfile(job.playerId, job.nick, msg.d.profile);
+      return;
+    }
     if (msg.e === 'result') {
       this.sql.exec('DELETE FROM jobs WHERE id = ?', job.id);
       const { jobId: _id, ...outcome } = msg.d;

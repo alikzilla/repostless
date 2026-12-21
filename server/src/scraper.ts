@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { Post, ScrapeStatus } from '@rg/shared';
+import type { Post, ScrapeProfile, ScrapeStatus } from '@rg/shared';
 
 export type SourceStatus = Exclude<ScrapeStatus, 'queued' | 'running'>;
 
@@ -16,10 +16,40 @@ export interface ScrapeResult {
   tookMs: number;
   /** Итог по каждой вкладке профиля. */
   sources?: { reposts?: SourceStatus; likes?: SourceStatus };
+  /** Имя и аватар из профиля: для карточки «Это вы?». */
+  profile?: ScrapeProfile;
+}
+
+export interface SourceOptions {
+  headful: boolean;
+  /** Профиль узнан раньше, чем собраны вкладки. */
+  onProfile?: (profile: ScrapeProfile) => void;
 }
 
 export interface RepostSource {
-  getReposts(nick: string, opts: { headful: boolean }): Promise<ScrapeResult>;
+  getReposts(nick: string, opts: SourceOptions): Promise<ScrapeResult>;
+}
+
+const PROFILE_PREFIX = 'PROFILE ';
+
+/** Строка скрапера `PROFILE {...}` → профиль; любая другая строка → null. */
+export function parseProfileLine(line: string): ScrapeProfile | null {
+  if (!line.startsWith(PROFILE_PREFIX)) return null;
+  try {
+    const json = JSON.parse(line.slice(PROFILE_PREFIX.length)) as Record<string, unknown>;
+    if (typeof json['nickname'] !== 'string' || typeof json['avatar'] !== 'string') return null;
+    return { nickname: json['nickname'], avatar: json['avatar'] };
+  } catch {
+    return null;
+  }
+}
+
+/** `user` из итогового JSON скрапера → профиль. */
+function profileOf(user: unknown): ScrapeProfile | undefined {
+  if (!user || typeof user !== 'object') return undefined;
+  const u = user as Record<string, unknown>;
+  if (typeof u['nickname'] !== 'string') return undefined;
+  return { nickname: u['nickname'], avatar: typeof u['avatar'] === 'string' ? u['avatar'] : '' };
 }
 
 const log = (...a: unknown[]) => console.log('[scraper]', ...a);
@@ -27,7 +57,7 @@ const log = (...a: unknown[]) => console.log('[scraper]', ...a);
 export class PythonSource implements RepostSource {
   constructor(private scraperDir: string) {}
 
-  getReposts(nick: string, { headful }: { headful: boolean }): Promise<ScrapeResult> {
+  getReposts(nick: string, { headful, onProfile }: SourceOptions): Promise<ScrapeResult> {
     const args = ['run', 'scrape.py', '--user', nick, '--count', '30'];
     if (headful) args.push('--headful');
     // Две вкладки (репосты и лайки); с окном человек ещё и решает капчу.
@@ -39,9 +69,19 @@ export class PythonSource implements RepostSource {
       let err = '';
       const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
       child.stdout.on('data', (d) => (out += d));
+      let partial = '';
       child.stderr.on('data', (d) => {
         err += d;
-        for (const line of String(d).split('\n')) if (line.trim()) log(`@${nick}:`, line.trim());
+        // Строка может прийти кусками: разбираем только целые.
+        const lines = (partial + String(d)).split('\n');
+        partial = lines.pop() ?? '';
+        for (const raw of lines) {
+          const line = raw.trim();
+          if (!line) continue;
+          const profile = parseProfileLine(line);
+          if (profile) onProfile?.(profile);
+          else log(`@${nick}:`, line);
+        }
       });
       child.on('error', (e) => {
         clearTimeout(timer);
@@ -57,6 +97,7 @@ export class PythonSource implements RepostSource {
             error: json.error ?? undefined,
             tookMs: json.tookMs ?? Date.now() - started,
             sources: json.sources ?? undefined,
+            profile: profileOf(json.user),
           });
         } catch {
           resolve({
@@ -147,20 +188,29 @@ export class ScrapeService {
   }
 
   /** `onStart` зовётся, когда очередь дошла до ника и процесс запущен. */
-  get(nick: string, opts: { fresh?: boolean; headful?: boolean; onStart?: () => void } = {}): Promise<ScrapeResult> {
+  get(
+    nick: string,
+    opts: { fresh?: boolean; headful?: boolean; onStart?: () => void; onProfile?: (p: ScrapeProfile) => void } = {},
+  ): Promise<ScrapeResult> {
     const key = nick;
     const existing = this.inflight.get(key);
-    if (existing && !opts.headful) return existing;
+    if (existing && !opts.headful) {
+      if (opts.onProfile) void existing.then((r) => r.profile && opts.onProfile!(r.profile));
+      return existing;
+    }
     const p = (async () => {
       if (opts.fresh || opts.headful) await this.dropCache(nick);
       else {
         const hit = await this.cached(nick);
-        if (hit) return hit;
+        if (hit) {
+          if (hit.profile) opts.onProfile?.(hit.profile);
+          return hit;
+        }
       }
       await this.slot();
       opts.onStart?.();
       try {
-        const raw = await this.source.getReposts(nick, { headful: !!opts.headful });
+        const raw = await this.source.getReposts(nick, { headful: !!opts.headful, ...(opts.onProfile ? { onProfile: opts.onProfile } : {}) });
         const result =
           raw.status === 'ok' && this.checkEmbeds
             ? await (async () => {

@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { CLOSE_ROOM_GONE, type AgentInfo, type Post } from '@rg/shared';
+import { CLOSE_ROOM_GONE, type AgentInfo, type Post, type ScrapeProfile } from '@rg/shared';
 import { RoomCore, type Connection, type ConnectionData, type ScrapeOutcome, type StoredRoom } from '../room/RoomCore.js';
 import { agentOf, type Env } from './env.js';
 
@@ -79,6 +79,10 @@ export class RoomObject extends DurableObject<Env> {
 
   async scrapeStarted(playerId: string, nick: string): Promise<void> {
     this.core.scrapeStarted(playerId, nick);
+  }
+
+  async scrapeProfile(playerId: string, nick: string, profile: ScrapeProfile): Promise<void> {
+    this.core.scrapeProfile(playerId, nick, profile);
   }
 
   async scrapeDone(playerId: string, nick: string, outcome: ScrapeOutcome, agent: AgentInfo): Promise<void> {

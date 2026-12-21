@@ -60,6 +60,11 @@ def log(message: str) -> None:
     print(f"[scraper] {message}", file=sys.stderr, flush=True)
 
 
+def profile_line(user: UserInfo) -> str:
+    """Строка для агента: профиль известен раньше, чем собраны вкладки, — карточка «Это вы?» появляется сразу."""
+    return "PROFILE " + json.dumps(user.to_dict(), ensure_ascii=False)
+
+
 def detect_captcha(page: Page) -> bool:
     for selector in CAPTCHA_SELECTORS:
         try:
@@ -182,6 +187,8 @@ def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeou
 
     profile = classify_profile_html(html)
     log(f"профиль: {profile.status} (statusCode={profile.status_code})")
+    if profile.user:
+        print(profile_line(profile.user), file=sys.stderr, flush=True)
     if profile.status == "not_found":
         return done("not_found", error=f"status_code_{profile.status_code}")
     if profile.status == "private":

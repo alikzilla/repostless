@@ -8,6 +8,7 @@ import {
   type HostAction,
   type Post,
   type ScrapeInfo,
+  type ScrapeProfile,
   type ScrapeStatus,
   type View,
 } from '@rg/shared';
@@ -371,6 +372,11 @@ export class RoomCore {
   /** Ноутбук взялся за поиск. */
   scrapeStarted(playerId: string, nick: string): void {
     this.updatePlayer(playerId, nick, (p) => (p.scrape = { status: 'running', count: 0 }));
+  }
+
+  /** Скрапер узнал профиль игрока (имя и аватар): карточка «Это вы?». */
+  scrapeProfile(_playerId: string, _nick: string, _profile: ScrapeProfile): void {
+    // Заполняется в задаче 5.
   }
 
   /** Ноутбук закончил поиск. */
