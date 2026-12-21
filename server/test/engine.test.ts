@@ -124,6 +124,20 @@ describe('раунд и очки', () => {
     expect(r.round!.gains[owner]).toBe(250);
   });
 
+  it('пауза не съедает очки: начало голосования сдвигается вместе с дедлайном', () => {
+    const r = started();
+    E.openVote(r, 2000);
+    E.togglePause(r, 4000);
+    E.togglePause(r, 14_000);
+    expect(r.round!.voteOpenAt).toBe(12_000);
+    expect(r.round!.deadline).toBe(2000 + 20_000 + 10_000);
+    const owner = E.currentItem(r)!.ownerIds[0]!;
+    const [x] = r.players.filter((p) => p.id !== owner);
+    E.vote(r, x!.id, owner, r.round!.voteOpenAt! + 2000, 16_000);
+    E.reveal(r, 16_000);
+    expect(r.round!.gains[x!.id]).toBe(E.scoreFor(4000, 2000, 20_000));
+  });
+
   it('очки: от 1000 до 500 по оставшемуся времени', () => {
     expect(E.scoreFor(0, 0, 20_000)).toBe(1000);
     expect(E.scoreFor(10_000, 0, 20_000)).toBe(750);

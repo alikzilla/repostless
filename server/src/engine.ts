@@ -427,8 +427,12 @@ export function togglePause(room: Room, now: number): void {
     if (r.deadline !== null) r.pausedRemaining = Math.max(0, r.deadline - now);
     else r.pausedRemaining = Math.max(0, r.openFallbackAt - now);
   } else {
-    if (r.voteOpenAt !== null) {
-      r.deadline = now + r.pausedRemaining;
+    if (r.voteOpenAt !== null && r.deadline !== null) {
+      // Пауза не идёт в зачёт: начало голосования сдвигается вместе с дедлайном,
+      // иначе голос после паузы получал бы меньше очков.
+      const shift = now + r.pausedRemaining - r.deadline;
+      r.deadline += shift;
+      r.voteOpenAt += shift;
     } else {
       r.openFallbackAt = now + r.pausedRemaining;
     }
