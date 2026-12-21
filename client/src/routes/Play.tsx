@@ -5,8 +5,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { KIND_QUESTION, KIND_YOURS, ownersPhrase, type PlayerView } from '@rg/shared';
 import { FeedSlide } from '../board/Feed';
+import { useVoteReaction } from '../net/reaction';
 import { ScrapeBadge } from '../board/ScrapeBadge';
-import { call, serverNow, socket, store, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
+import { call, socket, store, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
 import { Avatar, ConnectionBanner, KindIcon, Logo } from '../ui/kit';
 import { sfx, unlockAudio } from '../ui/sounds';
 import { PLAYER_KEY, type PlayerSession } from './Join';
@@ -113,6 +114,7 @@ function Round({ view, session }: { view: PlayerView; session: PlayerSession }) 
   const [pending, setPending] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const voted = round.myVote ?? pending;
+  const reaction = useVoteReaction(round.voteOpen && round.pausedRemaining === null && !voted && !round.result, round.index);
   const remaining = round.pausedRemaining ?? (round.deadline !== null ? Math.max(0, round.deadline - now) : round.timerMs);
 
   useEffect(() => {
@@ -130,7 +132,7 @@ function Round({ view, session }: { view: PlayerView; session: PlayerSession }) 
     setPending(targetId);
     sfx.vote();
     navigator.vibrate?.(25);
-    call('player:vote', { code: session.code, token: session.token, targetId, clientAt: serverNow() }).catch((e: Error) => {
+    call('player:vote', { code: session.code, token: session.token, targetId, reactionMs: reaction() }).catch((e: Error) => {
       setPending(null);
       setErr(e.message);
     });

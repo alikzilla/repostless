@@ -13,7 +13,7 @@ const RECONNECT_MIN_MS = 400;
 const RECONNECT_MAX_MS = 5_000;
 
 /** События, которые сами по себе не должны ждать связи: потерялись — и ладно. */
-const FIRE_AND_FORGET = new Set(['clock:ping', 'board:playing']);
+const FIRE_AND_FORGET = new Set(['clock:ping', 'clock:probe', 'board:playing']);
 /** События, которые подключают к комнате по коду из данных. */
 const ENTER = new Set(['host:attach', 'board:attach', 'player:join', 'player:rejoin']);
 
@@ -395,9 +395,12 @@ let offset = 0;
 function ping(): Promise<number | null> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), 3000);
-    socket.emit('clock:ping', (server: number) => {
+    socket.emit('clock:ping', (r: { t?: unknown; probe?: unknown } | number) => {
       clearTimeout(timer);
-      resolve(typeof server === 'number' ? server : null);
+      // Сразу замыкаем замер: по нему сервер мерит пинг до телефона и сверяет время реакции.
+      if (typeof r === 'object' && r && typeof r.probe === 'string') socket.emit('clock:probe', { probe: r.probe });
+      const t = typeof r === 'number' ? r : r?.t;
+      resolve(typeof t === 'number' ? t : null);
     });
   });
 }
