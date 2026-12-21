@@ -1,8 +1,8 @@
 // Доска (ТВ): лобби с QR → лента → подиум. Владельца текущего поста доска не знает до раскрытия.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { KIND_QUESTION, ownersPhrase, plural, POSTS, type BoardView, type PublicPlayer } from '@rg/shared';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { isRoomCode, KIND_QUESTION, ownersPhrase, plural, POSTS, type BoardView, type PublicPlayer } from '@rg/shared';
 import { Feed, FeedSlide } from '../board/Feed';
 import { Podium } from '../board/Podium';
 import { ScrapeBadge } from '../board/ScrapeBadge';
@@ -22,7 +22,7 @@ export default function Board() {
   const attach = useCallback(() => call('board:attach', { code }), [code]);
   useAttach(code ? attach : null, (e) => setError(e.message));
 
-  if (!code) return <Center>Откройте доску из панели ведущего</Center>;
+  if (!code) return <CodeEntry />;
   if (error) return <Center>{error}</Center>;
   if (!view) return <Center>Подключаюсь…</Center>;
 
@@ -280,6 +280,41 @@ function RightPanel({ players, highlight }: { players: PublicPlayer[]; highlight
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Доска без кода: телевизор открыли с главной — спрашиваем код комнаты. */
+function CodeEntry() {
+  const navigate = useNavigate();
+  const [code, setCode] = useState('');
+  const ok = isRoomCode(code);
+  return (
+    <div className="grid h-full place-items-center bg-ink p-8">
+      <form
+        className="w-full max-w-md space-y-6 text-center"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ok) navigate(`/board?code=${code}`);
+        }}
+      >
+        <Logo size={28} />
+        <h1 className="font-display text-3xl font-extrabold">Общий экран</h1>
+        <p className="text-white/70">Введите код комнаты: он крупно написан на пульте ведущего.</p>
+        <input
+          aria-label="Код комнаты"
+          className="w-full rounded-2xl border border-line bg-panel px-4 py-4 text-center font-display text-4xl font-extrabold uppercase tracking-[0.3em] outline-none focus:border-brand"
+          placeholder="ABCD"
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4))}
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoFocus
+        />
+        <button type="submit" disabled={!ok} className="w-full rounded-2xl bg-brand py-4 text-xl font-bold disabled:opacity-40">
+          Открыть
+        </button>
+      </form>
     </div>
   );
 }
