@@ -9,7 +9,7 @@ export const LABEL: Record<ScrapeInfo['status'], string> = {
   not_found: 'нет такого ника',
   empty: 'ничего не нашли',
   captcha: 'капча на ноутбуке',
-  login: 'нужен вход в TikTok',
+  login: 'репосты не настроены',
   error: 'ошибка',
 };
 

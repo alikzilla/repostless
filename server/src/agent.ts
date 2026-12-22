@@ -206,9 +206,14 @@ if (lan) {
 } else {
   console.log(`  Ведущий: ${SITE}/host\n  Окно оставьте открытым: пока оно работает, игра находит репосты.\n`);
 }
-/** Без входа в TikTok скрапер не увидит чужие репосты: предупредить сразу, а не после первого игрока. */
+/** Без Apify (или входа в TikTok) скрапер не увидит чужие репосты: предупредить сразу, а не после первого игрока. */
 function warnIfLoggedOut() {
   if (MOCK) return;
+  if (process.env.APIFY_TOKEN) {
+    log(`репосты собирает Apify (${process.env.APIFY_REPOSTS_ACTOR ?? 'maximedupre/tiktok-reposts'})`);
+    return;
+  }
+  log('⚠ нет APIFY_TOKEN в .env: репосты TikTok нашему браузеру не отдаёт, будут только лайки. Бесплатный токен: apify.com → Settings → API & Integrations.');
   const res = spawnSync('uv', ['run', 'scrape.py', '--check-login'], { cwd: path.join(ROOT, 'scraper'), encoding: 'utf8', timeout: 60_000 });
   if (res.error) {
     log(`скрапер не запускается: ${res.error.message}. Нужен uv (https://docs.astral.sh/uv/) и \`uv run playwright install chromium\` в scraper/`);
@@ -221,8 +226,7 @@ function warnIfLoggedOut() {
     log(`не смог проверить вход в TikTok: ${(res.stderr || res.stdout).trim().slice(-300)}`);
     return;
   }
-  if (loggedIn) log('вход в TikTok есть');
-  else log('⚠ в браузере скрапера нет входа в TikTok: чужие репосты не будут видны, только лайки. Запустите `npm run login` и войдите в окне.');
+  if (!loggedIn) log('в браузере скрапера нет входа в TikTok (`npm run login`): без него и без Apify репостов не будет.');
 }
 
 warnIfLoggedOut();

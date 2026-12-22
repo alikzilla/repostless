@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 
 from playwright.sync_api import Page, Response, sync_playwright
 
+from . import apify
 from .media import attach_photo_media
 from .models import Post, ScrapeResult, UserInfo, combine_sources, normalize_username
 from .parse import classify_profile_html, merge_posts, parse_item_list
@@ -51,6 +53,7 @@ CAPTCHA_SELECTORS = (
     "iframe[src*='captcha']",
 )
 PROFILE_DATA_SELECTOR = "script#__UNIVERSAL_DATA_FOR_REHYDRATION__"
+PROFILE_DATA_READY = "s => { try { return !!JSON.parse(document.querySelector(s).textContent) } catch { return false } }"
 PROFILE_WAIT_MS = 20000
 TAB_OR_CAPTCHA_WAIT_S = 15
 CAPTCHA_WAIT_S = 120
@@ -281,7 +284,10 @@ def scrape_reposts(
 def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeout_s, done, sources) -> ScrapeResult:
     deadline = started + timeout_s
     logged_in = _logged_in(context)
-    log("вход в TikTok: есть" if logged_in else "вход в TikTok: нет (чужие репосты не будут видны, запустите --login)")
+    apify_token = apify.load_token() if "reposts" in sources else None
+    if apify_token:
+        log(f"репосты: через Apify ({apify.load_actor()})")
+    log("вход в TikTok: есть" if logged_in else "вход в TikTok: нет" + ("" if apify_token else " (чужие репосты не будут видны: APIFY_TOKEN в .env или --login)"))
     page = context.new_page()
     responses: list[Response] = []
     page.on("response", lambda r: responses.append(r) if any(api in r.url for api in ALL_API) else None)
@@ -292,6 +298,8 @@ def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeou
     # перезагружает страницу. Ждём, пока появятся данные настоящего профиля.
     try:
         page.wait_for_selector(PROFILE_DATA_SELECTOR, state="attached", timeout=PROFILE_WAIT_MS)
+        # Тег появляется раньше, чем догрузится его содержимое: ждём целый JSON.
+        page.wait_for_function(PROFILE_DATA_READY, arg=PROFILE_DATA_SELECTOR, timeout=PROFILE_WAIT_MS)
     except Exception:
         log("данные профиля не появились — разбираю то, что есть")
     html = page.content()
@@ -307,10 +315,14 @@ def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeou
     if profile.status == "private":
         return done("private", profile.user, error="account_private", sources={s: "private" for s in sources})
 
+    # Репосты TikTok нашему браузеру не отдаёт — их собирает Apify, параллельно со вкладками.
+    reposts_job = _start_apify(nick, apify.repost_count(count)) if apify_token else None
+    tab_sources = [s for s in sources if not (reposts_job and s == "reposts")]
+
     statuses: dict[str, str] = {}
     errors: list[str] = []
     collected: list[Post] = []
-    for i, source in enumerate(sources):
+    for i, source in enumerate(tab_sources):
         # Первая вкладка ждёт загрузку профиля, следующие уже на странице.
         status, posts, error = _collect_tab(
             page,
@@ -337,6 +349,17 @@ def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeou
         # Время, потраченное человеком на капчу, не съедает время на вкладки.
         deadline = max(deadline, time.monotonic() + 20)
 
+    if reposts_job:
+        result = reposts_job()
+        statuses["reposts"] = result.status
+        if result.error:
+            errors.append(f"reposts:{result.error}")
+        log(f"reposts (Apify): {result.status}, постов {len(result.posts)}")
+        # Репосты — первыми: это главное в игре.
+        seen = {p.id for p in result.posts}
+        collected = result.posts + [p for p in collected if p.id not in seen]
+    statuses = {s: statuses[s] for s in sources if s in statuses}
+
     overall = combine_sources(statuses)
     error = ", ".join(errors) or None
     if overall != "ok":
@@ -357,6 +380,28 @@ def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeou
     if not kept:
         return done("empty", profile.user, error="all_photo_downloads_failed", dropped=dropped, sources=statuses)
     return done("ok", profile.user, kept, error=error, dropped=dropped, sources=statuses)
+
+
+def _start_apify(nick: str, count: int):
+    """Запустить Apify в фоне; вернуть функцию, которая дождётся итога."""
+    box: list[apify.ApifyResult] = []
+    token = apify.load_token() or ""
+    actor = apify.load_actor()
+
+    def work():
+        try:
+            box.append(apify.fetch_reposts(nick, count, token=token, actor=actor))
+        except Exception as exc:  # noqa: BLE001 — наружу только статус
+            box.append(apify.ApifyResult("error", [], f"apify: {type(exc).__name__}: {exc}"))
+
+    thread = threading.Thread(target=work, name="apify-reposts", daemon=True)
+    thread.start()
+
+    def wait() -> apify.ApifyResult:
+        thread.join(apify.RUN_TIMEOUT_S + 40)
+        return box[0] if box else apify.ApifyResult("error", [], "apify_timeout")
+
+    return wait
 
 
 def _collect_tab(

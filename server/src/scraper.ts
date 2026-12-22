@@ -60,8 +60,9 @@ export class PythonSource implements RepostSource {
   getReposts(nick: string, { headful, onProfile }: SourceOptions): Promise<ScrapeResult> {
     const args = ['run', 'scrape.py', '--user', nick, '--count', '30'];
     if (headful) args.push('--headful');
-    // Две вкладки (репосты и лайки) и скачивание фото; с окном человек ещё и решает капчу (до 2 мин).
-    const timeoutMs = headful ? 420_000 : 180_000;
+    // Репосты через Apify (до 2,5 мин, параллельно), лайки во вкладке, скачивание фото;
+    // с окном человек ещё и решает капчу (до 2 мин).
+    const timeoutMs = headful ? 420_000 : 240_000;
     return new Promise((resolve) => {
       const started = Date.now();
       const child = spawn('uv', args, { cwd: this.scraperDir, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -219,9 +220,10 @@ export class ScrapeService {
               })()
             : raw;
         // «Нужен вход» не кэшируем: после входа в TikTok поиск должен пойти заново.
-        const needsLogin = result.status === 'login' || result.sources?.reposts === 'login';
+        // Сбой Apify (сеть, лимит) — тоже: иначе ник остался бы без репостов на 6 часов.
+        const repostsMissing = result.sources?.reposts === 'login' || result.sources?.reposts === 'error';
         const final = result.status === 'ok' || result.status === 'empty' || result.status === 'private' || result.status === 'not_found';
-        if (final && !needsLogin) {
+        if (final && !repostsMissing) {
           await mkdir(this.cacheDir, { recursive: true });
           await writeFile(this.cacheFile(nick), JSON.stringify({ savedAt: Date.now(), result } satisfies CacheEntry));
         }

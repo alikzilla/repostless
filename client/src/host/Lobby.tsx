@@ -97,8 +97,8 @@ export function Lobby({ view, act }: { view: HostView; act: (a: HostAction) => v
           )}
           {view.players.some((p) => p.scrape.status === 'login' || p.scrape.repostsNeedLogin) && (
             <p className="mt-4 max-w-[68ch] text-sm text-white/60">
-              Чужие репосты TikTok показывает только после входа. На ноутбуке ведущего запустите <code className="text-white/80">npm run login</code>, войдите в
-              TikTok в открывшемся окне и нажмите «Повторить» у игрока.
+              Репосты TikTok нашему браузеру не отдаёт, их собирает Apify (бесплатно, $5 в месяц). Впишите{' '}
+              <code className="text-white/80">APIFY_TOKEN</code> в .env на ноутбуке ведущего, перезапустите агент и нажмите «Повторить» у игрока.
             </p>
           )}
           {view.players.some((p) => p.scrape.status === 'captcha') && (
