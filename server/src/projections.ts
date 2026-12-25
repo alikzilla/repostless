@@ -2,7 +2,7 @@
 // ни в одну проекцию до раскрытия, кроме флага `mine` у самого владельца.
 
 import type { AgentInfo, BoardRound, BoardView, HostView, PlayerView, PostOwner, PublicPlayer } from '@rg/shared';
-import { currentItem, eligibleVoters, kindOf, places, planPool, poolOptions, startCheck, type PoolItem, type Room } from './engine.js';
+import { currentItem, eligibleVoters, kindOf, places, planPool, poolOptions, startCheck, videoEndsAt, type PoolItem, type Room } from './engine.js';
 
 function publicPlayers(room: Room): PublicPlayer[] {
   return room.players.map((p) => ({
@@ -46,6 +46,7 @@ function boardRound(room: Room): BoardRound | null {
     timerMs: room.settings.timerSec * 1000,
     voted,
     eligible,
+    videoEndsAt: videoEndsAt(room),
     reveal: r.revealed
       ? {
           owners: ownersOf(room, item),

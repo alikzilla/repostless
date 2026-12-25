@@ -156,6 +156,8 @@ export interface BoardRound {
   timerMs: number;
   voted: number;
   eligible: number;
+  /** Серверное время, когда видео доиграет у всех, кто его смотрит (мс); null — неизвестно или это карусель. */
+  videoEndsAt: number | null;
   reveal: RevealInfo | null;
 }
 
@@ -270,6 +272,8 @@ export interface ClientToServer {
   'host:action': (p: { code: string; hostToken: string; action: HostAction }, cb: Ack<null>) => void;
   'board:attach': (p: { code: string }, cb: Ack<null>) => void;
   'board:playing': (p: { code: string; index: number }) => void;
+  /** Экран или телефон сообщает, сколько видео осталось до конца. Без ответа. */
+  'board:videoLeft': (p: { code: string; postId: string; leftMs: number }) => void;
   'player:join': (
     /** `confirmed` — телефон помнит, что этот ник уже подтверждали. */
     p: { code: string; name: string; nick: string; confirmed?: boolean },

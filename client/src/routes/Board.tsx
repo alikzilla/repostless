@@ -130,6 +130,11 @@ function Game({ view, soundOn }: { view: BoardView; soundOn: boolean }) {
     socket.emit('board:playing', { code: view.code, index: round.index });
   }, [round.index, view.code]);
 
+  const onVideoLeft = useCallback(
+    (leftMs: number) => socket.emit('board:videoLeft', { code: view.code, postId: round.post.id, leftMs }),
+    [round.post.id, view.code],
+  );
+
   const render = useCallback(
     (active: boolean) => (
       <FeedSlide
@@ -139,9 +144,10 @@ function Game({ view, soundOn }: { view: BoardView; soundOn: boolean }) {
         revealLabel={revealLabel}
         onPlaying={onPlaying}
         onError={setFailed}
+        onVideoLeft={onVideoLeft}
       />
     ),
-    [round.post, soundOn, revealLabel, onPlaying],
+    [round.post, soundOn, revealLabel, onPlaying, onVideoLeft],
   );
 
   return (

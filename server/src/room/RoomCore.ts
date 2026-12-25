@@ -205,6 +205,16 @@ export class RoomCore {
         this.mutate((r, now) => E.openVote(r, now));
         return null;
       }
+      case 'board:videoLeft': {
+        const room = this.requireRoom(d['code']);
+        const { role, playerId } = conn.getData();
+        const watcher = role === 'board' ? E.BOARD_WATCHER : role === 'player' ? playerId : null;
+        if (!watcher || !E.setVideoLeft(room, watcher, d['postId'], d['leftMs'], this.ports.now())) return null;
+        // Это подсказка только для пульта: остальным экранам рассылать нечего.
+        this.ports.save(room);
+        for (const c of this.ports.connections()) if (c.getData().role === 'host') this.sendView(c);
+        return null;
+      }
       case 'player:join': {
         this.requireRoom(d['code']);
         const p = this.join(String(d['name'] ?? ''), String(d['nick'] ?? ''), d['confirmed'] === true);

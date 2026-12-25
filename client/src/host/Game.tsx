@@ -5,6 +5,8 @@ import { ownersPhrase, type HostAction, type HostView } from '@rg/shared';
 import { useServerNow } from '../net/socket';
 import { Btn, Kbd, Standings } from './parts';
 
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+
 export function Game({ view, act }: { view: HostView; act: (a: HostAction) => void }) {
   const round = view.round!;
   const now = useServerNow(4);
@@ -13,6 +15,8 @@ export function Game({ view, act }: { view: HostView; act: (a: HostAction) => vo
   const paused = round.pausedRemaining !== null;
   const last = round.index + 1 >= round.total;
   const seconds = remaining !== null ? Math.ceil(remaining / 1000) : null;
+
+  const videoLeft = round.videoEndsAt !== null ? Math.max(0, Math.ceil((round.videoEndsAt - now) / 1000)) : null;
 
   const status = revealed
     ? ownersPhrase(round.reveal?.owners ?? [])
@@ -64,6 +68,19 @@ export function Game({ view, act }: { view: HostView; act: (a: HostAction) => vo
               ))}
             </ul>
           </div>
+        )}
+
+        {/* Видео бывает длиннее таймера: ведущий видит, когда «Дальше» его не оборвёт. */}
+        {videoLeft !== null && (
+          <p className="text-lg text-white/70">
+            {videoLeft > 0 ? (
+              <>
+                До конца видео <b className="font-display text-white tabular-nums">{clock(videoLeft)}</b>
+              </>
+            ) : (
+              'Видео доиграло до конца'
+            )}
+          </p>
         )}
 
         <div className="flex flex-wrap gap-3">

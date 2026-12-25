@@ -245,10 +245,14 @@ function PhonePost({ view, round }: { view: PlayerView; round: NonNullable<Playe
     // Пост заиграл: можно открывать голосование, как по сигналу доски.
     socket.emit('board:playing', { code: view.code, index: round.index });
   }, [round.index, view.code]);
+  const onVideoLeft = useCallback(
+    (leftMs: number) => socket.emit('board:videoLeft', { code: view.code, postId: post.id, leftMs }),
+    [post.id, view.code],
+  );
   const label = round.result ? ownersPhrase(round.result.owners) : null;
   return (
     <div className="relative mt-3 min-h-[38dvh] flex-1 overflow-hidden rounded-2xl bg-black">
-      <FeedSlide key={`${round.index}:${post.id}`} post={post} active soundOn={soundOn} revealLabel={label} onPlaying={onPlaying} onError={() => {}} />
+      <FeedSlide key={`${round.index}:${post.id}`} post={post} active soundOn={soundOn} revealLabel={label} onPlaying={onPlaying} onError={() => {}} onVideoLeft={onVideoLeft} />
       {!soundOn && (
         <button
           type="button"

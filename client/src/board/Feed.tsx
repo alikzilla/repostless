@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { KIND_VERB, type Post } from '@rg/shared';
+import { trackVideoEnd } from './videoEnd';
 import {
   Avatar,
   BookmarkIcon,
@@ -49,6 +50,7 @@ function VideoMedia({
   onPlaying,
   onError,
   onProgress,
+  onVideoLeft,
 }: {
   id: string;
   active: boolean;
@@ -56,11 +58,13 @@ function VideoMedia({
   onPlaying: () => void;
   onError: (msg: string) => void;
   onProgress: (p: number) => void;
+  onVideoLeft: (leftMs: number) => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
-  const cb = useRef({ onPlaying, onError, onProgress });
-  cb.current = { onPlaying, onError, onProgress };
+  const cb = useRef({ onPlaying, onError, onProgress, onVideoLeft });
+  cb.current = { onPlaying, onError, onProgress, onVideoLeft };
+  const [trackEnd] = useState(() => trackVideoEnd((leftMs) => cb.current.onVideoLeft(leftMs)));
 
   useEffect(() => {
     const on = (e: MessageEvent) => {
@@ -83,7 +87,10 @@ function VideoMedia({
           break;
         case 'onCurrentTime': {
           const v = data.value as { currentTime?: number; duration?: number };
-          if (v?.duration) cb.current.onProgress((v.currentTime ?? 0) / v.duration);
+          if (v?.duration) {
+            cb.current.onProgress((v.currentTime ?? 0) / v.duration);
+            trackEnd(v.currentTime ?? 0, v.duration, performance.now());
+          }
           break;
         }
         case 'onPlayerError': {
@@ -97,7 +104,7 @@ function VideoMedia({
     };
     window.addEventListener('message', on);
     return () => window.removeEventListener('message', on);
-  }, []);
+  }, [trackEnd]);
 
   useEffect(() => {
     if (!ready) return;
@@ -211,9 +218,11 @@ export interface SlideProps {
   revealLabel: string | null;
   onPlaying: () => void;
   onError: (msg: string) => void;
+  /** Сколько видео осталось до конца первого показа, мс. Для карусели не зовётся. */
+  onVideoLeft: (leftMs: number) => void;
 }
 
-export function FeedSlide({ post, active, soundOn, revealLabel, onPlaying, onError }: SlideProps) {
+export function FeedSlide({ post, active, soundOn, revealLabel, onPlaying, onError, onVideoLeft }: SlideProps) {
   const [progress, setProgress] = useState(0);
   const author = post.authorNickname || post.authorUniqueId;
   const bg = post.type === 'photo' && post.images[0] ? mediaUrl(post.images[0]) : post.cover;
@@ -226,7 +235,7 @@ export function FeedSlide({ post, active, soundOn, revealLabel, onPlaying, onErr
 
       <div className="relative aspect-[9/16] h-full max-h-full overflow-hidden bg-black shadow-2xl sm:rounded-2xl">
         {post.type === 'video' ? (
-          <VideoMedia id={post.id} active={active} soundOn={soundOn} onPlaying={onPlaying} onError={onError} onProgress={setProgress} />
+          <VideoMedia id={post.id} active={active} soundOn={soundOn} onPlaying={onPlaying} onError={onError} onProgress={setProgress} onVideoLeft={onVideoLeft} />
         ) : (
           <CarouselMedia
             images={post.images}

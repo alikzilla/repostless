@@ -93,6 +93,44 @@ function world() {
 }
 
 describe('комната по проводу', () => {
+  it('пульт знает, когда видео доиграет у последнего зрителя', () => {
+    const w = world();
+    const host = w.connect();
+    host.ask('host:attach', { code: 'ABCD', hostToken: 'host' });
+    const a = w.connect();
+    const b = w.connect();
+    a.ask('player:join', { code: 'ABCD', name: 'Аня', nick: 'anya' });
+    b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya' });
+    w.scrapes.forEach((s, i) =>
+      w.core.scrapeDone(s.playerId, s.nick, { status: 'ok', posts: w.posts(`p${i}`) }, { online: true, mock: false }),
+    );
+    host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'start' } });
+    const ends = () => host.view<HostView>().round!.videoEndsAt;
+    const postId = host.view<HostView>().round!.post.id;
+    expect(ends()).toBeNull();
+
+    a.tell('board:videoLeft', { code: 'ABCD', postId, leftMs: 30_000 });
+    expect(ends()).toBe(31_000);
+    w.advance(2_000);
+    b.tell('board:videoLeft', { code: 'ABCD', postId, leftMs: 30_000 });
+    expect(ends()).toBe(33_000);
+
+    // Чужой пост, мусор и посторонние оценку не меняют.
+    b.tell('board:videoLeft', { code: 'ABCD', postId: 'другой', leftMs: 90_000 });
+    b.tell('board:videoLeft', { code: 'ABCD', postId, leftMs: 'x' });
+    b.tell('board:videoLeft', { code: 'ABCD', postId, leftMs: -5 });
+    w.connect().tell('board:videoLeft', { code: 'ABCD', postId, leftMs: 90_000 });
+    expect(ends()).toBe(33_000);
+
+    // После раскрытия оценка остаётся, отвалившегося не ждём, новый раунд начинается с чистого листа.
+    host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'next' } });
+    expect(ends()).toBe(33_000);
+    b.drop();
+    expect(ends()).toBe(31_000);
+    host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'next' } });
+    expect(ends()).toBeNull();
+  });
+
   it('вход, поиск постов, голос и раскрытие между двумя телефонами', () => {
     const w = world();
     const host = w.connect();
