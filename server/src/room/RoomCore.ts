@@ -62,6 +62,8 @@ export interface RoomPorts {
   setAlarm(at: number | null): void;
   /** Отдать поиск ноутбуку ведущего. Ответ придёт через `scrapeStarted` / `scrapeDone`. */
   scrape(request: ScrapeRequest): void;
+  /** Запомнить показанные посты для других комнат. */
+  played(postIds: string[]): void;
   now(): number;
   random(): number;
   randomToken(bytes: number): string;
@@ -73,6 +75,16 @@ export interface StoredRoom extends E.Room {
   mock?: boolean;
   /** Когда бот проголосует: `<раунд>:<бот>` → время. */
   botDue?: Record<string, number>;
+  /** Сколько постов из `used` уже отдано в общую память сыгранного. */
+  reportedPlayed?: number;
+}
+
+/** Какие из найденных постов уже играли в других комнатах. */
+export interface PlayedPosts {
+  /** За последние сутки: не повторяем. */
+  recent: string[];
+  /** Раньше: только если новых не хватает. */
+  before: string[];
 }
 
 type Ack = (result: unknown) => void;
@@ -413,9 +425,15 @@ export class RoomCore {
   }
 
   /** Ноутбук закончил поиск. */
-  scrapeDone(playerId: string, nick: string, outcome: ScrapeOutcome, agent: AgentInfo): void {
+  scrapeDone(playerId: string, nick: string, outcome: ScrapeOutcome, agent: AgentInfo, played?: PlayedPosts): void {
     this.agent = agent;
     if (this.room) this.room.mock = agent.mock;
+    // В демо набор постов маленький и всегда один: там повторы между комнатами нормальны.
+    if (this.room && played && !agent.mock) {
+      const add = (list: string[], ids: string[]) => [...new Set([...list, ...ids])];
+      this.room.playedRecently = add(this.room.playedRecently, played.recent);
+      this.room.playedBefore = add(this.room.playedBefore, played.before);
+    }
     this.updatePlayer(playerId, nick, (p) => {
       p.posts = outcome.status === 'ok' ? outcome.posts : [];
       p.scrape = scrapeInfo(outcome, p.posts);
@@ -509,9 +527,18 @@ export class RoomCore {
   afterChange(): void {
     if (!this.room) return;
     this.planBots();
+    this.reportPlayed(this.room);
     this.ports.save(this.room);
     this.ports.setAlarm(this.alarmAt());
     this.broadcast();
+  }
+
+  /** Новые показанные посты — в общую память, чтобы не повторить их в другой комнате. */
+  private reportPlayed(room: StoredRoom): void {
+    const fresh = room.used.slice(room.reportedPlayed ?? 0);
+    if (!fresh.length) return;
+    room.reportedPlayed = room.used.length;
+    if (!room.mock) this.ports.played(fresh);
   }
 
   private viewFor(data: ConnectionData): View | null {

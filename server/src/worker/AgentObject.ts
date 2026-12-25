@@ -1,16 +1,21 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { AgentInfo, AgentMessage, ScrapeJob } from '@rg/shared';
+import type { PlayedPosts } from '../room/RoomCore.js';
 import { roomOf, type Env } from './env.js';
 
 /** Комнату, о которой давно не слышно, агент забывает: она живёт сутки. */
 const ROOM_TTL_MS = 25 * 60 * 60 * 1000;
+/** Столько сыгранный пост точно не повторяется в других комнатах: хватает на вечер. */
+const PLAYED_RECENT_MS = 24 * 60 * 60 * 1000;
+/** Столько помним сыгранное вообще: дольше суток пост просто идёт последним в очереди. */
+const PLAYED_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 
 /**
  * Ноутбук ведущего. Репосты ищет Python-скрапер с домашнего IP и с входом в
  * TikTok, поэтому он остаётся на ноутбуке, а сюда подключается по WebSocket.
  * Объект держит это соединение, очередь заданий (она переживает и обрыв, и
- * засыпание объекта) и список комнат, которым надо сказать, что ноутбук
- * появился или пропал.
+ * засыпание объекта), список комнат, которым надо сказать, что ноутбук
+ * появился или пропал, и id сыгранных постов: они не повторяются и в новой комнате.
  */
 export class AgentObject extends DurableObject<Env> {
   private readonly sql: SqlStorage;
@@ -21,6 +26,7 @@ export class AgentObject extends DurableObject<Env> {
     this.sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, json TEXT NOT NULL, created INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, seen INTEGER NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS played (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
@@ -49,6 +55,24 @@ export class AgentObject extends DurableObject<Env> {
     const ws = this.socket();
     if (ws) ws.send(JSON.stringify({ e: 'scrape', d: job }));
     return this.info();
+  }
+
+  /** Комната показала эти посты. */
+  async recordPlayed(postIds: string[]): Promise<void> {
+    const now = Date.now();
+    for (const id of postIds)
+      this.sql.exec('INSERT INTO played (id, at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at', id, now);
+    this.sql.exec('DELETE FROM played WHERE at < ?', now - PLAYED_KEEP_MS);
+  }
+
+  private playedAmong(postIds: string[]): PlayedPosts {
+    const recentFrom = Date.now() - PLAYED_RECENT_MS;
+    const out: PlayedPosts = { recent: [], before: [] };
+    for (const id of postIds) {
+      const row = this.sql.exec<{ at: number }>('SELECT at FROM played WHERE id = ?', id).toArray()[0];
+      if (row) (row.at >= recentFrom ? out.recent : out.before).push(id);
+    }
+    return out;
   }
 
   // ─── Соединение с ноутбуком ─────────────────────────────────────
@@ -104,7 +128,7 @@ export class AgentObject extends DurableObject<Env> {
     if (msg.e === 'result') {
       this.sql.exec('DELETE FROM jobs WHERE id = ?', job.id);
       const { jobId: _id, ...outcome } = msg.d;
-      await room.scrapeDone(job.playerId, job.nick, outcome, this.info());
+      await room.scrapeDone(job.playerId, job.nick, outcome, this.info(), this.playedAmong(outcome.posts.map((p) => p.id)));
     }
   }
 

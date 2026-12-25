@@ -73,6 +73,10 @@ export interface Room {
   gameNo: number;
   /** id постов, уже показанных в этой комнате: в следующих партиях не повторяются. */
   used: string[];
+  /** Посты, сыгранные за последние сутки в других комнатах: тоже не повторяются. */
+  playedRecently: string[];
+  /** Посты, сыгранные в других комнатах давно: берём, только если новых не хватает. */
+  playedBefore: string[];
 }
 
 export const OPEN_FALLBACK_MS = 3000;
@@ -94,6 +98,8 @@ export function createRoom(code: string, hostToken: string, now: number): Room {
     round: null,
     gameNo: 1,
     used: [],
+    playedRecently: [],
+    playedBefore: [],
   };
 }
 
@@ -101,6 +107,8 @@ export function createRoom(code: string, hostToken: string, now: number): Room {
 export function upgradeRoom(room: Room): Room {
   room.gameNo ??= 1;
   room.used ??= [];
+  room.playedRecently ??= [];
+  room.playedBefore ??= [];
   room.settings.source ??= 'both';
   room.settings.watch ??= DEFAULT_SETTINGS.watch;
   // Игроки, вошедшие до карточки «Это вы?», считаются подтверждёнными.
@@ -145,12 +153,32 @@ export interface PoolOptions {
   source?: SourceMode;
   /** Уже показанные посты: в пул не берём. */
   used?: ReadonlySet<string>;
+  /** Сыгранные давно: ставим в конец, после ещё не показанных. */
+  stale?: ReadonlySet<string>;
+  /** Выбирать случайно. Без него порядок как пришёл: для подсчётов хватает. */
+  rng?: Rng;
+}
+
+/** В каком порядке брать посты: случайно, а сыгранные давно — после всех остальных. */
+function pickOrder<T>(items: T[], idOf: (item: T) => string, opts: PoolOptions): T[] {
+  const out = [...items];
+  if (opts.rng) fisherYates(out, opts.rng);
+  return staleLast(out, idOf, opts);
+}
+
+function staleLast<T>(items: T[], idOf: (item: T) => string, { stale }: PoolOptions): T[] {
+  if (!stale?.size) return items;
+  return [...items.filter((it) => !stale.has(idOf(it))), ...items.filter((it) => stale.has(idOf(it)))];
 }
 
 /** Посты игрока, которые подходят под режим и ещё не показывались. */
 export function playablePosts(p: Player, opts: PoolOptions = {}): Post[] {
   const source = opts.source ?? 'both';
-  const ok = p.posts.filter((post) => sourceAllows(source, post) && !opts.used?.has(post.id));
+  const ok = pickOrder(
+    p.posts.filter((post) => sourceAllows(source, post) && !opts.used?.has(post.id)),
+    (post) => post.id,
+    opts,
+  );
   if (source !== 'both') return ok;
   // Всё вместе: чередуем репост и лайк, иначе первые k окажутся одними репостами.
   const reposts = ok.filter((post) => kindOf(post) === 'repost');
@@ -160,11 +188,16 @@ export function playablePosts(p: Player, opts: PoolOptions = {}): Post[] {
     if (reposts[i]) out.push(reposts[i]!);
     if (likes[i]) out.push(likes[i]!);
   }
-  return out;
+  // Чередование могло поставить давно сыгранный репост перед новым лайком.
+  return staleLast(out, (post) => post.id, opts);
 }
 
 export function poolOptions(room: Room): PoolOptions {
-  return { source: room.settings.source, used: new Set(room.used) };
+  return {
+    source: room.settings.source,
+    used: new Set([...room.used, ...room.playedRecently]),
+    stale: new Set(room.playedBefore),
+  };
 }
 
 // ─── Пул ───────────────────────────────────────────────────────────
@@ -213,7 +246,7 @@ export function planPool(
     ? Math.min(perPlayer, ...full.map((p) => unique.get(p.id)!.length))
     : perPlayer;
 
-  // 4. Первые k (самые свежие); у кого 1–2 — все или ничего, по решению ведущего.
+  // 4. Первые k (порядок случайный, см. pickOrder); у кого 1–2 — все или ничего, по решению ведущего.
   const take = new Map<string, Post[]>();
   for (const p of players) {
     const posts = unique.get(p.id) ?? [];
@@ -221,9 +254,9 @@ export function planPool(
     else if (posts.length > 0 && p.includeFew) take.set(p.id, posts);
   }
 
-  // 5. Общие посты (у двух и больше) идут отдельными раундами: самые свежие, не больше половины k.
+  // 5. Общие посты (у двух и больше) идут отдельными раундами: случайные, не больше половины k.
   const order = new Map(players.map((p, i) => [p.id, i]));
-  const shared: PoolItem[] = [...owners.entries()]
+  const allShared: PoolItem[] = [...owners.entries()]
     .filter(([, byPlayer]) => byPlayer.size > 1)
     .map(([id, byPlayer]) => {
       const kinds = Object.fromEntries(byPlayer);
@@ -234,9 +267,8 @@ export function planPool(
         ownerIds: [...byPlayer.keys()].sort((a, b) => order.get(a)! - order.get(b)!),
         kinds,
       };
-    })
-    .sort((a, b) => b.post.createTime - a.post.createTime)
-    .slice(0, sharedLimit(k));
+    });
+  const shared = pickOrder(allShared, (it) => it.post.id, opts).slice(0, sharedLimit(k));
   return { k, take, shared };
 }
 
@@ -289,7 +321,7 @@ function fisherYates<T>(arr: T[], rng: Rng): void {
 }
 
 export function buildPool(room: Room, rng: Rng): PoolItem[] {
-  const { take, shared } = planPool(room.players, room.settings.perPlayer, poolOptions(room));
+  const { take, shared } = planPool(room.players, room.settings.perPlayer, { ...poolOptions(room), rng });
   const items: PoolItem[] = [...shared];
   for (const [ownerId, posts] of take)
     for (const post of posts) items.push({ post, ownerIds: [ownerId], kinds: { [ownerId]: kindOf(post) } });

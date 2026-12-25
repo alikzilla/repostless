@@ -36,13 +36,12 @@ describe('пул', () => {
     expect(shared.map((it) => [it.post.id, it.ownerIds])).toEqual([['x', ['a', 'b']]]);
   });
 
-  it('общих раундов не больше половины k, самые свежие', () => {
+  it('общих раундов не больше половины k', () => {
     const a = player('a', ['s1', 's2', 's3', 's4', 'a1', 'a2', 'a3', 'a4']);
     const b = player('b', ['s1', 's2', 's3', 's4', 'b1', 'b2', 'b3', 'b4']);
-    for (const p of [a, b]) for (const pst of p.posts) pst.createTime = Number(pst.id.slice(1)) * (pst.id.startsWith('s') ? 10 : 1);
     const { k, shared } = E.planPool([a, b], 4);
     expect(k).toBe(4);
-    expect(shared.map((it) => it.post.id)).toEqual(['s4', 's3']);
+    expect(shared).toHaveLength(2);
   });
 
   it('у игрока все посты общие: свои раунды пусты, но общие идут в игру', () => {
@@ -383,6 +382,34 @@ describe('ещё одна партия', () => {
     const second = r.pool.map((it) => it.post.id);
     expect(second).toHaveLength(6);
     expect(second.some((id) => first.has(id))).toBe(false);
+  });
+
+  const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+
+  it('посты выбираются случайно из всех найденных, а не первые по списку', () => {
+    let x = 7;
+    const rng = () => ((x = (x * 16807) % 2147483647) / 2147483647);
+    const seen = new Set<string>();
+    for (let game = 0; game < 100; game++) {
+      const r = room([player('a', ids('a', 30)), player('b', ids('b', 30))]);
+      const pool = E.buildPool(r, rng).map((it) => it.post.id);
+      expect(new Set(pool).size).toBe(12);
+      for (const id of pool) seen.add(id);
+    }
+    expect(seen.size).toBe(60);
+  });
+
+  it('сыгранное за сутки в другой комнате не берём, сыгранное давно — только если новых не хватает', () => {
+    const r = room([player('a', ids('a', 9)), player('b', ids('b', 9))]);
+    r.settings.perPlayer = 4;
+    r.playedRecently = ['a0', 'a1', 'b0', 'b1'];
+    r.playedBefore = ['a2', 'a3', 'a4', 'a5', 'b2'];
+    const pool = E.buildPool(r, seq(0.9, 0.1, 0.4, 0.7)).map((it) => it.post.id);
+    expect(pool).toHaveLength(8);
+    for (const id of r.playedRecently) expect(pool).not.toContain(id);
+    // У Ани новых три (a6–a8), четвёртый добираем из старых; у Бори новых шесть.
+    expect(pool).toEqual(expect.arrayContaining(['a6', 'a7', 'a8']));
+    expect(pool).not.toContain('b2');
   });
 
   it('когда новых постов не осталось, ведущему говорят, что делать', () => {
