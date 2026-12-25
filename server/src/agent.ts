@@ -8,12 +8,12 @@
 
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import qrcode from 'qrcode-terminal';
-import type { AgentMessage, Post, ScrapeJob } from '@rg/shared';
+import type { AgentMessage, ScrapeJob } from '@rg/shared';
+import { MediaUploader } from './mediaUpload.js';
 import { MockSource } from './mockSource.js';
 import { PythonSource, ScrapeService } from './scraper.js';
 
@@ -59,55 +59,7 @@ function lanUrl(): string | null {
   return `http://${ip}:${port}`;
 }
 
-const CONTENT_TYPES: Record<string, string> = {
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.heic': 'image/heic',
-  '.mp3': 'audio/mpeg',
-  '.m4a': 'audio/mp4',
-  '.aac': 'audio/aac',
-};
-
-const uploaded = new Set<string>();
-
-/** Залить файл фото-поста на сайт, если его там ещё нет. */
-async function upload(rel: string): Promise<void> {
-  if (!rel.startsWith('media/') || uploaded.has(rel)) return;
-  const url = `${SITE}/cache/${rel.split('/').map(encodeURIComponent).join('/')}`;
-  const auth = { authorization: `Bearer ${TOKEN}` };
-  const head = await fetch(url, { method: 'HEAD' });
-  if (head.ok) {
-    uploaded.add(rel);
-    return;
-  }
-  const file = path.join(DATA, 'cache', rel);
-  const size = (await stat(file)).size;
-  const body = await readFile(file);
-  const type = CONTENT_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
-  const res = await fetch(url, { method: 'PUT', headers: { ...auth, 'content-type': type }, body });
-  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
-  uploaded.add(rel);
-  log(`залил ${rel} (${Math.round(size / 1024)} КБ)`);
-}
-
-/** Картинки и музыка фото-постов, которые должны быть на сайте. */
-async function uploadMedia(posts: Post[]): Promise<Post[]> {
-  const ok: Post[] = [];
-  for (const post of posts) {
-    const files = [...post.images, ...(post.audio ? [post.audio] : [])];
-    try {
-      for (const f of files) await upload(f);
-      ok.push(post);
-    } catch (e) {
-      // Без картинок фото-пост не показать: лучше без него, чем с пустым экраном.
-      if (post.type === 'photo') log(`пост ${post.id} без картинок на сайте, пропускаю:`, (e as Error).message);
-      else ok.push(post);
-    }
-  }
-  return ok;
-}
+const media = new MediaUploader(SITE, TOKEN, path.join(DATA, 'cache'), log);
 
 let ws: WebSocket | null = null;
 let lastHeard = 0;
@@ -126,7 +78,7 @@ async function run(job: ScrapeJob) {
       onStart: () => send({ e: 'started', d: { jobId: job.id } }),
       onProfile: (profile) => send({ e: 'profile', d: { jobId: job.id, profile } }),
     });
-    const posts = res.status === 'ok' ? await uploadMedia(res.posts) : [];
+    const posts = res.status === 'ok' ? await media.upload(res.posts) : [];
     const status = res.status === 'ok' && posts.length === 0 ? 'empty' : res.status;
     send({ e: 'result', d: { jobId: job.id, status, posts, ...(res.error ? { error: res.error } : {}), ...(res.sources ? { sources: res.sources } : {}), ...(res.profile ? { profile: res.profile } : {}) } });
     log(`@${job.nick}: ${status}, постов ${posts.length}`);

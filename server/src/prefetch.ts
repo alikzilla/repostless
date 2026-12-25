@@ -1,4 +1,5 @@
-// Собрать репосты заранее, до игры, в тот же кэш, из которого берёт агент.
+// Собрать репосты заранее, до игры, в тот же кэш, из которого берёт агент,
+// и сразу залить на сайт картинки фото-постов, чтобы первый вход гостя был быстрым.
 //
 //   npm run prefetch -- nick1 nick2          показать план и цену
 //   npm run prefetch -- nick1 nick2 --yes    собрать
@@ -8,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeNick } from '@rg/shared';
+import { MediaUploader } from './mediaUpload.js';
 import { prefetch, type PrefetchLine } from './prefetchCore.js';
 import { PythonSource, ScrapeService } from './scraper.js';
 
@@ -67,3 +69,17 @@ const lines = await prefetch(service, nicks, 3, (l) =>
   console.log(`@${l.nick}: ${TEXT[l.outcome]}, репостов ${l.reposts}${l.detail ? ` (${l.detail})` : ''}`),
 );
 console.log(`Готовы к игре: ${lines.filter((l) => l.reposts > 0).length} из ${lines.length}`);
+
+const SITE = (process.env.REPOSTLESS_URL ?? '').replace(/\/+$/, '');
+if (!SITE) {
+  console.log('Картинки фото-постов на сайт не залиты: в .env нет REPOSTLESS_URL. Агент зальёт их при входе гостя.');
+} else {
+  const media = new MediaUploader(SITE, process.env.AGENT_TOKEN ?? '', path.join(DATA, 'cache'), (m) => {
+    if (!m.startsWith('залил')) console.log(m);
+  });
+  const posts = (await Promise.all(nicks.map(async (nick) => (await service.cached(nick))?.posts ?? []))).flat();
+  const photos = posts.filter((p) => p.type === 'photo');
+  const ok = await media.upload(photos);
+  console.log(`Фото-посты на сайте: ${ok.length} из ${photos.length}`);
+  if (ok.length < photos.length) console.log('Остальные агент попробует залить при входе гостя.');
+}
