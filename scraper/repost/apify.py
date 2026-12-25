@@ -23,14 +23,16 @@ from .models import Post, Stats, Status
 
 DEFAULT_ACTOR = "maximedupre/tiktok-reposts"
 API = "https://api.apify.com/v2"
-# Актор собирает репост примерно за 7,5 с: 12 штук — около полутора минут.
-RUN_TIMEOUT_S = 150
+# Актор собирает репост примерно за 7,5 с: 30 штук — почти четыре минуты.
+# Не успел — берём то, что собрано.
+RUN_TIMEOUT_S = 240
 # Сколько ждём запуск сами, вместе с его стартом.
 WAIT_S = RUN_TIMEOUT_S + 20
-# Игра берёт на человека 3–8 постов (обычно 6): 12 хватает на две партии подряд.
-DEFAULT_COUNT = 12
-# Потолок цены одного запуска: 12 репостов у дефолтного актора стоят около $0.04.
-MAX_CHARGE_USD = 0.10
+# Актор отдаёт только начало вкладки, случайные репосты из глубины не попросить.
+# Поэтому берём с запасом, а игра выбирает из них случайные 3–8 (обычно 6) на партию.
+DEFAULT_COUNT = 30
+# Потолок цены одного запуска: 30 репостов у дефолтного актора стоят около $0.10 вместе со стартом.
+MAX_CHARGE_USD = 0.12
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 _ERROR_CODES: dict[str, Status] = {
@@ -68,7 +70,7 @@ def load_actor() -> str:
 
 
 def repost_count(requested: int) -> int:
-    """Каждый репост платный: не больше APIFY_REPOSTS_COUNT (по умолчанию 12)."""
+    """Каждый репост платный: не больше APIFY_REPOSTS_COUNT (по умолчанию 30)."""
     limit = _int(os.environ.get("APIFY_REPOSTS_COUNT"))
     return min(requested, limit if limit > 0 else DEFAULT_COUNT)
 

@@ -10,11 +10,13 @@ function world() {
   let alarm: number | null = null;
   const conns: (Connection & { inbox: { e?: string; d?: unknown; a?: number; r?: unknown }[]; open: boolean })[] = [];
   const scrapes: ScrapeRequest[] = [];
+  const played: string[] = [];
   const core = new RoomCore({
     connections: () => conns.filter((c) => c.open),
     save: () => {},
     setAlarm: (at) => (alarm = at),
     scrape: (req) => scrapes.push(req),
+    played: (postIds) => played.push(...postIds),
     now: () => now,
     random: () => 0.5,
     randomToken: () => `t${++n}`,
@@ -78,6 +80,7 @@ function world() {
     core,
     connect,
     scrapes,
+    played,
     posts,
     advance: (ms: number) => {
       now += ms;
@@ -126,6 +129,31 @@ describe('комната по проводу', () => {
     expect(voter.ask('player:vote', { code: 'ABCD', token: voterToken, targetId: ownerId.playerId, clientAt: 4_100 }).ok).toBe(true);
     expect(owner.ask('player:vote', { code: 'ABCD', token: ownerToken, targetId: voterId.playerId, clientAt: 4_100 }).ok).toBe(true);
     expect(voter.view<PlayerView>().round!.result!.correct).toBe(true);
+  });
+
+  it('показанные посты уходят в общую память по одному разу, а чужие сыгранные не берутся', () => {
+    const w = world();
+    const real = { online: true, mock: false };
+    const a = w.core.join('Аня', 'anya');
+    const b = w.core.join('Боря', 'borya');
+    w.core.scrapeDone(a.id, 'anya', { status: 'ok', posts: [...w.posts('a'), ...w.posts('c')] }, real, { recent: ['a1', 'a2', 'a3'], before: [] });
+    w.core.scrapeDone(b.id, 'borya', { status: 'ok', posts: w.posts('b') }, real, { recent: [], before: [] });
+    w.core.hostAction({ type: 'start' });
+    expect(w.played).toHaveLength(1);
+    while (w.core.room!.phase !== 'podium') w.core.hostAction({ type: 'next' });
+    expect([...w.played].sort()).toEqual(['b1', 'b2', 'b3', 'c1', 'c2', 'c3']);
+  });
+
+  it('демо-посты в общую память не попадают', () => {
+    const w = world();
+    const demo = { online: true, mock: true };
+    const a = w.core.join('Аня', 'anya');
+    const b = w.core.join('Боря', 'borya');
+    w.core.scrapeDone(a.id, 'anya', { status: 'ok', posts: w.posts('a') }, demo, { recent: ['a1'], before: [] });
+    w.core.scrapeDone(b.id, 'borya', { status: 'ok', posts: w.posts('b') }, demo);
+    w.core.hostAction({ type: 'start' });
+    expect(w.core.room!.pool).toHaveLength(6);
+    expect(w.played).toEqual([]);
   });
 
   it('чужой токен ведущего не пускают, неизвестную комнату — тоже', () => {

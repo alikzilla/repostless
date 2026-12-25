@@ -190,12 +190,12 @@ def test_fetch_http_errors(code, body, error):
 
 def test_reposts_count_is_capped_to_save_credit(monkeypatch):
     monkeypatch.delenv("APIFY_REPOSTS_COUNT", raising=False)
-    assert apify.repost_count(30) == 12
+    assert apify.repost_count(100) == 30
     assert apify.repost_count(5) == 5
     monkeypatch.setenv("APIFY_REPOSTS_COUNT", "20")
     assert apify.repost_count(30) == 20
     monkeypatch.setenv("APIFY_REPOSTS_COUNT", "много")
-    assert apify.repost_count(30) == 12
+    assert apify.repost_count(100) == 30
 
 
 def test_token_from_env_file(tmp_path, monkeypatch):

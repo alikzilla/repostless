@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { CLOSE_ROOM_GONE, type AgentInfo, type Post, type ScrapeProfile } from '@rg/shared';
-import { RoomCore, type Connection, type ConnectionData, type ScrapeOutcome, type StoredRoom } from '../room/RoomCore.js';
+import { RoomCore, type Connection, type ConnectionData, type PlayedPosts, type ScrapeOutcome, type StoredRoom } from '../room/RoomCore.js';
 import { agentOf, type Env } from './env.js';
 
 /** Комната живёт сутки с момента создания, потом стирается сама. */
@@ -57,6 +57,13 @@ export class RoomObject extends DurableObject<Env> {
             .catch((e: unknown) => console.error('[room] поиск не отдан ноутбуку:', e)),
         );
       },
+      played: (postIds) => {
+        this.ctx.waitUntil(
+          agentOf(this.env)
+            .recordPlayed(postIds)
+            .catch((e: unknown) => console.error('[room] сыгранные посты не записаны:', e)),
+        );
+      },
       now: () => Date.now(),
       random: () => Math.random(),
       randomToken: hex,
@@ -85,8 +92,8 @@ export class RoomObject extends DurableObject<Env> {
     this.core.scrapeProfile(playerId, nick, profile);
   }
 
-  async scrapeDone(playerId: string, nick: string, outcome: ScrapeOutcome, agent: AgentInfo): Promise<void> {
-    this.core.scrapeDone(playerId, nick, outcome, agent);
+  async scrapeDone(playerId: string, nick: string, outcome: ScrapeOutcome, agent: AgentInfo, played: PlayedPosts): Promise<void> {
+    this.core.scrapeDone(playerId, nick, outcome, agent, played);
   }
 
   async agentChanged(agent: AgentInfo): Promise<void> {
