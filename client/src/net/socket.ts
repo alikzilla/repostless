@@ -13,7 +13,7 @@ const RECONNECT_MIN_MS = 400;
 const RECONNECT_MAX_MS = 5_000;
 
 /** События, которые сами по себе не должны ждать связи: потерялись — и ладно. */
-const FIRE_AND_FORGET = new Set(['clock:ping', 'clock:probe', 'board:playing']);
+const FIRE_AND_FORGET = new Set(['clock:ping', 'clock:probe', 'board:playing', 'board:videoLeft']);
 /** События, которые подключают к комнате по коду из данных. */
 const ENTER = new Set(['host:attach', 'board:attach', 'player:join', 'player:rejoin']);
 

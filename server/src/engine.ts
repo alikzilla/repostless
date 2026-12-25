@@ -58,6 +58,8 @@ export interface Round {
   votes: Record<string, Vote>;
   revealed: boolean;
   gains: Record<string, number>;
+  /** Когда видео доиграет: `board` или id игрока → серверное время. Нет в комнатах, сохранённых раньше. */
+  videoEnds?: Record<string, number>;
 }
 
 export interface Room {
@@ -76,6 +78,8 @@ export interface Room {
 }
 
 export const OPEN_FALLBACK_MS = 3000;
+/** Общий экран в `Round.videoEnds`. */
+export const BOARD_WATCHER = 'board';
 export const OWNER_BONUS = 250;
 
 export type Rng = () => number;
@@ -348,6 +352,26 @@ export function openVote(room: Room, now: number): void {
   if (room.phase !== 'round' || !r || r.voteOpenAt !== null || r.pausedRemaining !== null) return;
   r.voteOpenAt = now;
   r.deadline = now + room.settings.timerSec * 1000;
+}
+
+/** Дольше видео в TikTok не бывает: оценку больше этой считаем ошибкой. */
+const MAX_VIDEO_MS = 60 * 60_000;
+
+/** Экран или телефон (`watcher`) сообщил, сколько видео осталось. false — сообщение не к месту. */
+export function setVideoLeft(room: Room, watcher: string, postId: unknown, leftMs: unknown, now: number): boolean {
+  const r = room.round;
+  if (!r || currentItem(room)?.post.id !== postId) return false;
+  if (typeof leftMs !== 'number' || !(leftMs >= 0 && leftMs <= MAX_VIDEO_MS)) return false;
+  r.videoEnds = { ...r.videoEnds, [watcher]: now + leftMs };
+  return true;
+}
+
+/** Когда видео доиграет у последнего из тех, кто на связи. */
+export function videoEndsAt(room: Room): number | null {
+  const ends = Object.entries(room.round?.videoEnds ?? {})
+    .filter(([id]) => id === BOARD_WATCHER || room.players.some((p) => p.id === id && p.connected))
+    .map(([, at]) => at);
+  return ends.length ? Math.max(...ends) : null;
 }
 
 /** Владельцы текущего поста. */
