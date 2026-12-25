@@ -2,7 +2,7 @@
 // сейчас это Python-скрапер на этом ноутбуке, потом можно подставить Apify.
 
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Post, ScrapeProfile, ScrapeStatus } from '@rg/shared';
 
@@ -60,9 +60,9 @@ export class PythonSource implements RepostSource {
   getReposts(nick: string, { headful, onProfile }: SourceOptions): Promise<ScrapeResult> {
     const args = ['run', 'scrape.py', '--user', nick, '--count', '30'];
     if (headful) args.push('--headful');
-    // Репосты через Apify (до 4 мин, параллельно), лайки во вкладке, скачивание фото;
-    // с окном человек ещё и решает капчу (до 2 мин).
-    const timeoutMs = headful ? 540_000 : 360_000;
+    // Очередь к браузеру скрапера (до 3 мин), лайки во вкладке, репосты через Apify (до 4 мин),
+    // скачивание фото; с окном человек ещё и решает капчу (до 2 мин).
+    const timeoutMs = headful ? 720_000 : 540_000;
     return new Promise((resolve) => {
       const started = Date.now();
       const child = spawn('uv', args, { cwd: this.scraperDir, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -149,14 +149,22 @@ export async function filterEmbeddable(posts: Post[], fetchFn: typeof fetch = fe
   return posts.filter((_, i) => ok[i]);
 }
 
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+/** Найденные репосты платные и собираются заранее: держим две недели, «Обновить» ищет заново. */
+export const REPOSTS_TTL_MS = 14 * 24 * HOUR_MS;
+/** Закрытый профиль, пустая вкладка, одни лайки: человек может это поменять, проверяем чаще. */
+export const OTHER_TTL_MS = 6 * HOUR_MS;
+
+function cacheTtl(result: ScrapeResult): number {
+  return result.status === 'ok' && result.posts.some((p) => p.kind !== 'like') ? REPOSTS_TTL_MS : OTHER_TTL_MS;
+}
 
 interface CacheEntry {
   savedAt: number;
   result: ScrapeResult;
 }
 
-/** Очередь (не больше 3 процессов), кэш на 6 часов, отсев невстраиваемых. */
+/** Очередь (не больше 3 процессов), кэш (срок в cacheTtl), отсев невстраиваемых. */
 export class ScrapeService {
   private running = 0;
   private queue: (() => void)[] = [];
@@ -177,15 +185,11 @@ export class ScrapeService {
   async cached(nick: string): Promise<ScrapeResult | null> {
     try {
       const entry = JSON.parse(await readFile(this.cacheFile(nick), 'utf8')) as CacheEntry;
-      if (Date.now() - entry.savedAt < CACHE_TTL_MS) return entry.result;
+      if (Date.now() - entry.savedAt < cacheTtl(entry.result)) return entry.result;
     } catch {
       /* нет кэша */
     }
     return null;
-  }
-
-  async dropCache(nick: string) {
-    await rm(this.cacheFile(nick), { force: true });
   }
 
   /** `onStart` зовётся, когда очередь дошла до ника и процесс запущен. */
@@ -200,8 +204,8 @@ export class ScrapeService {
       return existing;
     }
     const p = (async () => {
-      if (opts.fresh || opts.headful) await this.dropCache(nick);
-      else {
+      // При «Обновить» старый файл остаётся: если новый поиск сорвётся, собранное не пропадёт.
+      if (!opts.fresh && !opts.headful) {
         const hit = await this.cached(nick);
         if (hit) {
           if (hit.profile) opts.onProfile?.(hit.profile);
@@ -220,7 +224,7 @@ export class ScrapeService {
               })()
             : raw;
         // «Нужен вход» не кэшируем: после входа в TikTok поиск должен пойти заново.
-        // Сбой Apify (сеть, лимит) — тоже: иначе ник остался бы без репостов на 6 часов.
+        // Сбой Apify (сеть, лимит) — тоже: иначе ник остался бы без репостов до конца кэша.
         const repostsMissing = result.sources?.reposts === 'login' || result.sources?.reposts === 'error';
         const final = result.status === 'ok' || result.status === 'empty' || result.status === 'private' || result.status === 'not_found';
         if (final && !repostsMissing) {

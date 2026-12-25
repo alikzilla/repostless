@@ -17,6 +17,7 @@
     "start": "npm run build && concurrently -n site,agent -c cyan,yellow \"wrangler dev --ip 0.0.0.0 --port 8787\" \"REPOSTLESS_URL=http://localhost:8787 tsx server/src/agent.ts\"",
     "start:mock": "SCRAPER=mock npm start",
     "agent": "tsx server/src/agent.ts",
+    "prefetch": "tsx server/src/prefetch.ts",
     "login": "cd scraper && uv run scrape.py --login",
     "login:cookies": "cd scraper && uv run scrape.py --import-clipboard",
     "agent:demo": "test -f data/cache/demo.json || npm run demo:data; SCRAPER=mock tsx server/src/agent.ts",

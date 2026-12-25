@@ -7,7 +7,15 @@ import re
 import sys
 import threading
 import time
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
+
+try:
+    import fcntl
+except ImportError:  # Windows: без очереди к профилю
+    fcntl = None
 
 from playwright.sync_api import Page, Response, sync_playwright
 
@@ -52,6 +60,8 @@ CAPTCHA_SELECTORS = (
     "[id*='captcha-verify']",
     "iframe[src*='captcha']",
 )
+# Сколько ждать, пока профиль браузера освободит другой поиск (или окно входа).
+PROFILE_LOCK_WAIT_S = 180
 PROFILE_DATA_SELECTOR = "script#__UNIVERSAL_DATA_FOR_REHYDRATION__"
 PROFILE_DATA_READY = "s => { try { return !!JSON.parse(document.querySelector(s).textContent) } catch { return false } }"
 PROFILE_WAIT_MS = 20000
@@ -147,6 +157,45 @@ def _open_profile(pw, headful: bool):
     )
 
 
+@contextmanager
+def _profile_lock(wait_s: float = PROFILE_LOCK_WAIT_S):
+    """Очередь к профилю браузера: второй Chromium с тем же профилем не запускается.
+
+    Замок держит процесс, поэтому после падения или SIGKILL он снимается сам.
+    """
+    BROWSER_PROFILE_DIR.parent.mkdir(parents=True, exist_ok=True)
+    with open(BROWSER_PROFILE_DIR.with_suffix(".lock"), "w") as handle:
+        if fcntl:
+            deadline = time.monotonic() + wait_s
+            waiting = False
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("browser_busy") from None
+                    if not waiting:
+                        waiting = True
+                        log("браузер занят другим поиском, жду очереди")
+                    time.sleep(0.2)
+        yield
+
+
+@contextmanager
+def _browser(pw, headful: bool):
+    """Браузер скрапера в порядке очереди."""
+    with _profile_lock():
+        context = _open_profile(pw, headful)
+        try:
+            yield context
+        finally:
+            try:
+                context.close()
+            except Exception:  # noqa: BLE001 — браузер уже закрыт
+                pass
+
+
 def _logged_in(context) -> bool:
     return is_logged_in(context.cookies("https://www.tiktok.com"))
 
@@ -154,11 +203,8 @@ def _logged_in(context) -> bool:
 def check_login() -> bool:
     """Есть ли вход в TikTok в профиле браузера скрапера (без захода на сайт)."""
     with sync_playwright() as pw:
-        context = _open_profile(pw, headful=False)
-        try:
+        with _browser(pw, headful=False) as context:
             return _logged_in(context)
-        finally:
-            context.close()
 
 
 def import_cookies(path: Path) -> bool:
@@ -205,12 +251,9 @@ def _store_cookies(cookies: list[dict]) -> bool:
     keep_until = int(time.time()) + 90 * 24 * 3600
     cookies = [{**c, "expires": keep_until} if c.get("expires", -1) <= 0 else c for c in cookies]
     with sync_playwright() as pw:
-        context = _open_profile(pw, headful=False)
-        try:
+        with _browser(pw, headful=False) as context:
             context.add_cookies(cookies)
             ok = _logged_in(context)
-        finally:
-            context.close()
     log(f"перенесено cookies tiktok.com: {len(cookies)}; вход {'есть' if ok else 'не найден (в файле нет sessionid)'}")
     return ok
 
@@ -218,8 +261,7 @@ def _store_cookies(cookies: list[dict]) -> bool:
 def login(wait_s: int = LOGIN_WAIT_S) -> bool:
     """Открыть окно входа TikTok и ждать, пока человек войдёт сам. Пароли скрапер не хранит."""
     with sync_playwright() as pw:
-        context = _open_profile(pw, headful=True)
-        try:
+        with _browser(pw, headful=True) as context:
             if _logged_in(context):
                 log("вход в TikTok уже есть")
                 return True
@@ -239,11 +281,6 @@ def login(wait_s: int = LOGIN_WAIT_S) -> bool:
                 pass
             log("вход не выполнен")
             return False
-        finally:
-            try:
-                context.close()
-            except Exception:  # noqa: BLE001 — браузер уже закрыт
-                pass
 
 
 def scrape_reposts(
@@ -272,17 +309,30 @@ def scrape_reposts(
 
     try:
         with sync_playwright() as pw:
-            context = _open_profile(pw, headful)
-            try:
-                return _scrape(context, nick, count, headful, media_root, dump_raw, started, timeout_s, done, sources)
-            finally:
-                context.close()
+            with _browser(pw, headful) as context:
+                seen = _browse(context, nick, count, headful, dump_raw, timeout_s, done, sources)
+            if isinstance(seen, ScrapeResult):
+                return seen
+            # Браузер уже свободен для следующего ника: Apify работает минутами и без него.
+            return _finish(pw, seen, media_root, done, sources)
     except Exception as exc:  # noqa: BLE001 — наружу только ScrapeResult
         return done("error", error=f"{type(exc).__name__}: {exc}")
 
 
-def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeout_s, done, sources) -> ScrapeResult:
-    deadline = started + timeout_s
+@dataclass
+class _Browsed:
+    """Что собрал браузер; репосты ещё может дособирать Apify."""
+
+    user: UserInfo | None
+    statuses: dict[str, str]
+    errors: list[str]
+    collected: list[Post]
+    reposts_job: Callable[[], apify.ApifyResult] | None
+    cookies: list
+
+
+def _browse(context, nick, count, headful, dump_raw, timeout_s, done, sources) -> ScrapeResult | _Browsed:
+    deadline = time.monotonic() + timeout_s
     logged_in = _logged_in(context)
     apify_token = apify.load_token() if "reposts" in sources else None
     if apify_token:
@@ -349,37 +399,53 @@ def _scrape(context, nick, count, headful, media_root, dump_raw, started, timeou
         # Время, потраченное человеком на капчу, не съедает время на вкладки.
         deadline = max(deadline, time.monotonic() + 20)
 
-    if reposts_job:
-        result = reposts_job()
+    return _Browsed(profile.user, statuses, errors, collected, reposts_job, context.cookies())
+
+
+def _finish(pw, seen: _Browsed, media_root: Path, done, sources) -> ScrapeResult:
+    """Дождаться Apify и скачать фото. Браузер здесь не нужен."""
+    statuses, errors, collected = dict(seen.statuses), list(seen.errors), seen.collected
+    if seen.reposts_job:
+        result = seen.reposts_job()
         statuses["reposts"] = result.status
         if result.error:
             errors.append(f"reposts:{result.error}")
         log(f"reposts (Apify): {result.status}, постов {len(result.posts)}")
         # Репосты — первыми: это главное в игре.
-        seen = {p.id for p in result.posts}
-        collected = result.posts + [p for p in collected if p.id not in seen]
+        ids = {p.id for p in result.posts}
+        collected = result.posts + [p for p in collected if p.id not in ids]
     statuses = {s: statuses[s] for s in sources if s in statuses}
 
     overall = combine_sources(statuses)
     error = ", ".join(errors) or None
     if overall != "ok":
-        return done(overall, profile.user, error=error, sources=statuses)
-
-    def fetch(url: str) -> bytes | None:
-        resp = context.request.get(url, timeout=15000)
-        return resp.body() if resp.ok else None
+        return done(overall, seen.user, error=error, sources=statuses)
 
     kept: list[Post] = []
     dropped = 0
-    for post in collected:
-        result = attach_photo_media(post, fetch, media_root)
-        if result is None:
-            dropped += 1
-        else:
-            kept.append(result)
+    # Те же cookies и заголовки, что были у браузера.
+    http = pw.request.new_context(
+        user_agent=USER_AGENT,
+        extra_http_headers={"Accept-Language": "en-US"},
+        storage_state={"cookies": seen.cookies, "origins": []},
+    )
+
+    def fetch(url: str) -> bytes | None:
+        resp = http.get(url, timeout=15000)
+        return resp.body() if resp.ok else None
+
+    try:
+        for post in collected:
+            result = attach_photo_media(post, fetch, media_root)
+            if result is None:
+                dropped += 1
+            else:
+                kept.append(result)
+    finally:
+        http.dispose()
     if not kept:
-        return done("empty", profile.user, error="all_photo_downloads_failed", dropped=dropped, sources=statuses)
-    return done("ok", profile.user, kept, error=error, dropped=dropped, sources=statuses)
+        return done("empty", seen.user, error="all_photo_downloads_failed", dropped=dropped, sources=statuses)
+    return done("ok", seen.user, kept, error=error, dropped=dropped, sources=statuses)
 
 
 def _start_apify(nick: str, count: int):
