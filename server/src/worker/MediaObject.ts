@@ -3,8 +3,8 @@ import type { Env } from './env.js';
 
 /** Строка SQLite в Durable Object — до 2 МБ, поэтому файл режем на куски. */
 const CHUNK = 1024 * 1024;
-/** Картинки фото-постов живут неделю: кэш скрапера на ноутбуке — 6 часов, комнаты — сутки. */
-const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+/** Картинки фото-постов живут три недели: кэш скрапера на ноутбуке — до 14 дней, комнаты — сутки. */
+const KEEP_MS = 21 * 24 * 60 * 60 * 1000;
 /** Самый большой файл, который берём. */
 export const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 
@@ -72,7 +72,7 @@ export class MediaObject extends DurableObject<Env> {
     return new Response(String(data.byteLength), { status: 201 });
   }
 
-  /** Раз в неделю стираем старое. */
+  /** Раз в KEEP_MS стираем старое. */
   override async alarm(): Promise<void> {
     const old = Date.now() - KEEP_MS;
     const paths = this.sql.exec<{ path: string }>('SELECT path FROM files WHERE created < ?', old).toArray();
