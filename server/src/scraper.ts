@@ -60,9 +60,9 @@ export class PythonSource implements RepostSource {
   getReposts(nick: string, { headful, onProfile }: SourceOptions): Promise<ScrapeResult> {
     const args = ['run', 'scrape.py', '--user', nick, '--count', '30'];
     if (headful) args.push('--headful');
-    // Репосты через Apify (до 4 мин, параллельно), лайки во вкладке, скачивание фото;
-    // с окном человек ещё и решает капчу (до 2 мин).
-    const timeoutMs = headful ? 540_000 : 360_000;
+    // Очередь к браузеру скрапера (до 3 мин), лайки во вкладке, репосты через Apify (до 4 мин),
+    // скачивание фото; с окном человек ещё и решает капчу (до 2 мин).
+    const timeoutMs = headful ? 720_000 : 540_000;
     return new Promise((resolve) => {
       const started = Date.now();
       const child = spawn('uv', args, { cwd: this.scraperDir, stdio: ['ignore', 'pipe', 'pipe'] });
