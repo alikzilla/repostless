@@ -1,7 +1,7 @@
 // Идущая партия на пульте: что сейчас на доске, сколько ответили, управление.
 // Кто владелец поста, пульт не показывает до раскрытия: ведущий тоже играет.
 
-import { ownersPhrase, type HostAction, type HostView } from '@rg/shared';
+import { ownersPhrase, type HostAction, type HostView } from '@repostless/shared';
 import { useServerNow } from '../net/socket';
 import { Btn, Kbd, Standings } from './parts';
 

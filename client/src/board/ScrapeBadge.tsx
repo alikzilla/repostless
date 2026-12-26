@@ -1,4 +1,4 @@
-import { LIKES, plural, POSTS, REPOSTS, type ScrapeInfo } from '@rg/shared';
+import { LIKES, plural, POSTS, REPOSTS, type ScrapeInfo } from '@repostless/shared';
 import { Spinner } from '../ui/kit';
 
 export const LABEL: Record<ScrapeInfo['status'], string> = {

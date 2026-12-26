@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { KIND_QUESTION, KIND_YOURS, ownersPhrase, type PlayerView } from '@rg/shared';
+import { KIND_QUESTION, KIND_YOURS, ownersPhrase, type PlayerView } from '@repostless/shared';
 import { FeedSlide } from '../board/Feed';
 import { useVoteReaction } from '../net/reaction';
 import { ScrapeBadge } from '../board/ScrapeBadge';

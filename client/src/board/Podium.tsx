@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { PublicPlayer } from '@rg/shared';
+import type { PublicPlayer } from '@repostless/shared';
 import { Avatar } from '../ui/kit';
 import { sfx } from '../ui/sounds';
 

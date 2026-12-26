@@ -1,6 +1,6 @@
 // Память браузера ведущего: найденные репосты живут две недели, чтобы не ходить в TikTok зря.
 
-import type { CollectedOutcome } from '@rg/shared';
+import type { CollectedOutcome } from '@repostless/shared';
 
 const KEY = 'rg:found';
 /** Картинки фото-постов лежат на сайте три недели, поэтому дольше двух не держим. */

@@ -10,7 +10,7 @@ import {
   type ScrapeProfile,
   type ScrapeStatus,
   type View,
-} from '@rg/shared';
+} from '@repostless/shared';
 import { cleanOutcome, cleanProfile } from '../collected.js';
 import * as E from '../engine.js';
 import { boardView, hostView, playerView } from '../projections.js';

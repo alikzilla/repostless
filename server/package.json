@@ -1,10 +1,10 @@
 {
-  "name": "@rg/server",
+  "name": "@repostless/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@rg/shared": "*"
+    "@repostless/shared": "*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1"

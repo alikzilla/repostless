@@ -3,7 +3,7 @@
 Party-игра для компании: на ТВ крутится лента репостов из TikTok, а гости с телефонов угадывают, кто из них это репостнул.
 Быстрый верный ответ даёт больше очков, владелец репоста блефует и получает очки за каждого, кого обманул.
 
-Дизайн и правила: [docs/superpowers/specs/2026-12-06-repost-guessr-design.md](docs/superpowers/specs/2026-12-06-repost-guessr-design.md).
+Дизайн и правила: [docs/superpowers/specs/2026-12-06-repostless-design.md](docs/superpowers/specs/2026-12-06-repostless-design.md).
 
 ## Как запустить
 

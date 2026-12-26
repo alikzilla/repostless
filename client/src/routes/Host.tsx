@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { HostAction, HostView } from '@rg/shared';
+import type { HostAction, HostView } from '@repostless/shared';
 import { Game } from '../host/Game';
 import { useCollector } from '../host/collector';
 import { Lobby } from '../host/Lobby';

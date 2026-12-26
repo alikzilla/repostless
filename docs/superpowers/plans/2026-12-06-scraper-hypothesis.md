@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, uv, Playwright (Chromium), pytest.
 
-**Spec:** `docs/superpowers/specs/2026-12-06-repost-guessr-design.md` (разделы «Скрапер», «Фото-посты», «План MVP» → шаг 1)
+**Spec:** `docs/superpowers/specs/2026-12-06-repostless-design.md` (разделы «Скрапер», «Фото-посты», «План MVP» → шаг 1)
 
 ## Global Constraints
 

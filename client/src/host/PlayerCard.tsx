@@ -3,8 +3,8 @@
 // переворачивается лицом (знак игры — тоже перевёрнутая карточка).
 
 import { useEffect, useRef, useState } from 'react';
-import type { HostAction, PublicPlayer } from '@rg/shared';
-import { LIKES, plural, REPOSTS, type ScrapeInfo } from '@rg/shared';
+import type { HostAction, PublicPlayer } from '@repostless/shared';
+import { LIKES, plural, REPOSTS, type ScrapeInfo } from '@repostless/shared';
 import { foundText, ICON, LABEL } from '../board/ScrapeBadge';
 import { Avatar } from '../ui/kit';
 import { FOCUS } from './parts';

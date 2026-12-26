@@ -2,7 +2,7 @@
 // Карточки — тот же язык, что на пульте: бумажные карты на тёмном столе.
 
 import { Link } from 'react-router-dom';
-import { GAME_TITLE } from '@rg/shared';
+import { GAME_TITLE } from '@repostless/shared';
 import { FOCUS } from '../host/parts';
 import { LogoMark } from '../ui/kit';
 

@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { CLOSE_ROOM_GONE, type Post } from '@rg/shared';
+import { CLOSE_ROOM_GONE, type Post } from '@repostless/shared';
 import { RoomCore, type Connection, type ConnectionData, type StoredRoom } from '../room/RoomCore.js';
 import { playedOf, type Env } from './env.js';
 

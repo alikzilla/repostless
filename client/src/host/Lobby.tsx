@@ -11,7 +11,7 @@ import {
   type HostView,
   type SourceMode,
   type WatchMode,
-} from '@rg/shared';
+} from '@repostless/shared';
 import { EXTENSION_URL, type Collector } from './collector';
 import { QrCode } from '../ui/kit';
 import { FOCUS, Range, RoomCode, Segmented, ShareLink } from './parts';

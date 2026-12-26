@@ -1,7 +1,7 @@
 // Лента на доске: вертикальный пост по центру, колонка справа, подпись снизу, свайп между раундами.
 
 import { useEffect, useRef, useState } from 'react';
-import { KIND_VERB, type Post } from '@rg/shared';
+import { KIND_VERB, type Post } from '@repostless/shared';
 import { trackVideoEnd } from './videoEnd';
 import {
   Avatar,

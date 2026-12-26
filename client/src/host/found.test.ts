@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CollectedOutcome } from '@rg/shared';
+import type { CollectedOutcome } from '@repostless/shared';
 import { FOUND_TTL_MS, forgetOld, recall, remember, type Store } from './found';
 
 const memory = (): Store & { size(): number } => {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { isRoomCode, KIND_QUESTION, ownersPhrase, plural, POSTS, type BoardView, type PublicPlayer } from '@rg/shared';
+import { isRoomCode, KIND_QUESTION, ownersPhrase, plural, POSTS, type BoardView, type PublicPlayer } from '@repostless/shared';
 import { Feed, FeedSlide } from '../board/Feed';
 import { Podium } from '../board/Podium';
 import { ScrapeBadge } from '../board/ScrapeBadge';

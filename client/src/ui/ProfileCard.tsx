@@ -2,7 +2,7 @@
 // Профиль ищем сразу после входа, ведущего для этого ждать не нужно.
 
 import { useEffect, useState } from 'react';
-import { normalizeNick, type PlayerView, type ProfileLookup } from '@rg/shared';
+import { normalizeNick, type PlayerView, type ProfileLookup } from '@repostless/shared';
 import { lookup } from './lookup';
 import { call, store } from '../net/socket';
 import { Avatar, Spinner } from './kit';

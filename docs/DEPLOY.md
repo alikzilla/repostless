@@ -15,7 +15,7 @@
 
 ## Шаг 1. Ветка, которую выкладывать
 
-Cloudflare выкладывает одну ветку репозитория `tiktok-video-guessr`. Это `main`:
+Cloudflare выкладывает одну ветку репозитория `repostless`. Это `main`:
 в ней вся игра.
 
 ## Шаг 2. Подключить репозиторий к Cloudflare
@@ -23,7 +23,7 @@ Cloudflare выкладывает одну ветку репозитория `ti
 1. Зайдите на [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages**
    (в новом меню — **Compute → Workers & Pages**).
 2. **Create application** → **Import a repository** (или **Connect to Git**).
-3. Выберите репозиторий **`tiktok-video-guessr`**. Если Cloudflare не видит его, дайте
+3. Выберите репозиторий **`repostless`**. Если Cloudflare не видит его, дайте
    приложению Cloudflare на GitHub доступ и к этому репозиторию.
 4. Заполните:
 

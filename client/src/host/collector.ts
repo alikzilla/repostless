@@ -2,7 +2,7 @@
 // получает посты, заливает картинки фото-постов на сайт и отдаёт итог комнате.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CollectedOutcome, HostAction, HostView, Post, PublicPlayer } from '@rg/shared';
+import type { CollectedOutcome, HostAction, HostView, Post, PublicPlayer } from '@repostless/shared';
 import { store } from '../net/socket';
 import { forgetOld, recall, remember } from './found';
 

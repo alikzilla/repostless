@@ -1,7 +1,7 @@
 // Проекции по ролям. Главное правило: владелец текущего поста не попадает
 // ни в одну проекцию до раскрытия, кроме флага `mine` у самого владельца.
 
-import type { BoardRound, BoardView, HostView, PlayerView, PostOwner, PublicPlayer } from '@rg/shared';
+import type { BoardRound, BoardView, HostView, PlayerView, PostOwner, PublicPlayer } from '@repostless/shared';
 import { currentItem, eligibleVoters, kindOf, places, planPool, poolOptions, startCheck, videoEndsAt, type PoolItem, type Room } from './engine.js';
 
 function publicPlayers(room: Room): PublicPlayer[] {

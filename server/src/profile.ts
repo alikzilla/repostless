@@ -1,6 +1,6 @@
 // Профиль по нику для карточки «Это вы?»: открытые страницы TikTok для встраивания, без входа.
 
-import type { ProfileLookup } from '@rg/shared';
+import type { ProfileLookup } from '@repostless/shared';
 
 export const NICK = /^[a-z0-9._]{1,32}$/;
 const STATE = /<script id="__FRONTITY_CONNECT_STATE__"[^>]*>(.*?)<\/script>/s;

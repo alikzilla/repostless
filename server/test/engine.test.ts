@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ownersPhrase, type Post } from '@rg/shared';
+import { ownersPhrase, type Post } from '@repostless/shared';
 import * as E from '../src/engine.js';
 import { boardView, hostView, playerView } from '../src/projections.js';
 

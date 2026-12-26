@@ -1,7 +1,7 @@
 // Мелкие детали пульта ведущего: кнопки, переключатели, код комнаты, таблица очков.
 
 import { useState } from 'react';
-import type { HostView } from '@rg/shared';
+import type { HostView } from '@repostless/shared';
 import { Avatar } from '../ui/kit';
 
 /** Видимый фокус с клавиатуры: ведущий часто жмёт Tab и Пробел. */

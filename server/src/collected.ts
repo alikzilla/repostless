@@ -1,6 +1,6 @@
 // Посты, которые прислал браузер ведущего: проверяем форму, прежде чем показывать их гостям.
 
-import type { Post, PostKind, ScrapeProfile, ScrapeStatus } from '@rg/shared';
+import type { Post, PostKind, ScrapeProfile, ScrapeStatus } from '@repostless/shared';
 import type { ScrapeOutcome } from './room/RoomCore.js';
 
 /** По 40 с каждой вкладки: столько присылает расширение. */

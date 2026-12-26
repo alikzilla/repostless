@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HostView, PlayerView, Post } from '@rg/shared';
+import type { HostView, PlayerView, Post } from '@repostless/shared';
 import { cleanOutcome } from '../src/collected.js';
 import * as E from '../src/engine.js';
 import { RoomCore, scrapeInfo, type Connection, type ConnectionData, type RoomPorts } from '../src/room/RoomCore.js';

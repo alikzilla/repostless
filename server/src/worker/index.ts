@@ -1,7 +1,7 @@
 // Repostless на Cloudflare: Worker отдаёт собранный клиент, API, WebSocket комнат
 // и картинки фото-постов.
 
-import { isRoomCode, ROOM_CODE_ALPHABET } from '@rg/shared';
+import { isRoomCode, ROOM_CODE_ALPHABET } from '@repostless/shared';
 import { MEDIA_PATH } from '../collected.js';
 import { lookupProfile, NICK } from '../profile.js';
 import { mediaOf, roomOf, type Env } from './env.js';

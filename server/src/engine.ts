@@ -11,7 +11,7 @@ import {
   type ScrapeProfile,
   type Settings,
   type SourceMode,
-} from '@rg/shared';
+} from '@repostless/shared';
 
 export interface Player {
   id: string;

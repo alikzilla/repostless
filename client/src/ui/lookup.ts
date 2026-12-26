@@ -1,4 +1,4 @@
-import type { ProfileLookup } from '@rg/shared';
+import type { ProfileLookup } from '@repostless/shared';
 
 /**
  * Профиль по нику. Обычно отвечает наш сайт; если TikTok его не пустил,

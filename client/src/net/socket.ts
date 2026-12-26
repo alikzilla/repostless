@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { CLOSE_ROOM_GONE, type Ack, type ClientToServer, type View, type WireMessage } from '@rg/shared';
+import { CLOSE_ROOM_GONE, type Ack, type ClientToServer, type View, type WireMessage } from '@repostless/shared';
 
 type Handler = (...args: never[]) => void;
 

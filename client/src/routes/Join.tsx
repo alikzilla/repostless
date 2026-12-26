@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { isRoomCode, normalizeNick } from '@rg/shared';
+import { isRoomCode, normalizeNick } from '@repostless/shared';
 import { call, store } from '../net/socket';
 import { Avatar, Logo, Spinner } from '../ui/kit';
 import { NickField, PROFILE_KEY, type SavedProfile } from '../ui/ProfileCard';
