@@ -17,6 +17,7 @@ import { Link } from 'react-router-dom';
 import { store } from '../net/socket';
 import { EXTENSION_URL, type Collector } from './collector';
 import { isChromium } from './device';
+import { InstallSteps } from './InstallSteps';
 import { QrCode } from '../ui/kit';
 import { FOCUS, Range, RoomCode, Segmented, ShareLink } from './parts';
 import { PlayerCard } from './PlayerCard';
@@ -184,7 +185,7 @@ function CollectPanel({ view, collector }: { view: HostView; collector: Collecto
             {!agreed && (
               <p className="mt-2 text-sm leading-relaxed text-white/70">
                 <b className="text-white">Автоматический сбор нарушает условия TikTok:</b> аккаунт, под которым вы вошли, могут ограничить. Лучше взять запасной.{' '}
-                <Link to="/privacy" target="_blank" className={`rounded underline underline-offset-4 hover:text-white ${FOCUS}`}>
+                <Link to="/privacy" target="_blank" className={`whitespace-nowrap rounded underline underline-offset-4 hover:text-white ${FOCUS}`}>
                   Данные и условия
                 </Link>
               </p>
@@ -220,19 +221,7 @@ function Setup() {
   return (
     <div>
       <div className="font-bold">Один раз поставьте расширение: оно собирает репосты</div>
-      <ol className="mt-3 max-w-[68ch] list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-white/70 marker:text-white/40">
-        <li>
-          <a href={`${EXTENSION_URL}/archive/refs/heads/main.zip`} className={link}>
-            Скачайте архив
-          </a>{' '}
-          и распакуйте. Папку потом не удаляйте.
-        </li>
-        <li>
-          Откройте в новой вкладке <code className="rounded bg-white/10 px-1.5 py-0.5 text-white">chrome://extensions</code> и включите справа вверху «Режим разработчика».
-        </li>
-        <li>Нажмите «Загрузить распакованное расширение» и выберите в архиве папку extension.</li>
-        <li>Войдите в TikTok в этом же Chrome и обновите эту страницу.</li>
-      </ol>
+      <InstallSteps className="mt-3 text-sm" />
       <p className="mt-3 text-sm text-white/70">
         Гости уже могут входить.{' '}
         <a href={EXTENSION_URL} target="_blank" rel="noreferrer" className={link}>

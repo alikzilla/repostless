@@ -12,7 +12,7 @@ export default function Privacy() {
       <Link to="/" className={`inline-block rounded-lg ${FOCUS}`} aria-label="На главную">
         <Logo size={20} />
       </Link>
-      <h1 className="font-display text-3xl font-extrabold text-white">Данные и условия</h1>
+      <h1 className="whitespace-nowrap font-display text-[clamp(1.25rem,7vw,1.875rem)] font-extrabold text-white">Данные и условия</h1>
       <Part title="Коротко">
         <p>Repostless — неофициальная игра для компании друзей. С TikTok она не связана, рекламы и слежки в ней нет, данные мы не продаём.</p>
       </Part>

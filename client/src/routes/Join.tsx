@@ -123,7 +123,7 @@ export default function Join() {
       )}
       <p className="mt-5 text-center text-xs leading-relaxed text-dim">
         Игроки комнаты увидят ваши открытые репосты и лайки.{' '}
-        <Link to="/privacy" target="_blank" className="underline underline-offset-4">
+        <Link to="/privacy" target="_blank" className="whitespace-nowrap underline underline-offset-4">
           Данные и условия
         </Link>
       </p>

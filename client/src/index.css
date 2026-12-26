@@ -35,6 +35,21 @@ body {
   font-family: var(--font-sans);
 }
 
+/* Без одинокого слова на последней строке. */
+@layer base {
+  p,
+  li,
+  dd,
+  figcaption {
+    text-wrap: pretty;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
 @keyframes spin-disc {
   to {
     transform: rotate(360deg);
