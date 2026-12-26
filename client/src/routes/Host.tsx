@@ -1,33 +1,28 @@
 // Пульт ведущего (ноутбук). Ведущий тоже играет, поэтому владельца поста здесь не видно.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { HostAction, HostView } from '@repostless/shared';
 import { Game } from '../host/Game';
 import { useCollector } from '../host/collector';
+import { HOST_KEY, useGameKeys, type HostSession } from '../host/keys';
 import { Lobby } from '../host/Lobby';
 import { Btn, FOCUS, RoomCode, Standings } from '../host/parts';
 import { call, store, useAttach, useConnected, useView } from '../net/socket';
 import { ConnectionBanner, Logo } from '../ui/kit';
 
-interface HostSession {
-  code: string;
-  hostToken: string;
-}
-const KEY = 'rg:host';
-
 // Одна комната на страницу, даже если эффект запустится дважды (StrictMode, переподключение).
 let creating: Promise<HostSession> | null = null;
 function createOnce(): Promise<HostSession> {
   creating ??= call<HostSession, undefined>('host:create').then((s) => {
-    store.set(KEY, s);
+    store.set(HOST_KEY, s);
     return s;
   });
   return creating;
 }
 
 export default function Host() {
-  const [session, setSession] = useState<HostSession | null>(() => store.get<HostSession>(KEY));
+  const [session, setSession] = useState<HostSession | null>(() => store.get<HostSession>(HOST_KEY));
   const [error, setError] = useState<string | null>(null);
   const view = useView<HostView>();
   const connected = useConnected();
@@ -38,10 +33,10 @@ export default function Host() {
         await call('host:attach', session);
         return;
       } catch {
-        store.del(KEY);
+        store.del(HOST_KEY);
       }
     }
-    const stored = store.get<HostSession>(KEY);
+    const stored = store.get<HostSession>(HOST_KEY);
     if (stored && stored.code !== session?.code) {
       setSession(stored);
       return;
@@ -65,25 +60,11 @@ export default function Host() {
   );
   const collector = useCollector(view, session, send);
 
-  // Клавиатура, как в Свояке: пробел — дальше, R — раскрыть, P — пауза, S — пропустить.
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (!view || view.phase === 'lobby' || view.phase === 'podium') return;
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-      if (e.code === 'Space') act({ type: 'next' });
-      else if (e.code === 'KeyR') act({ type: 'revealNow' });
-      else if (e.code === 'KeyP') act({ type: 'pause' });
-      else if (e.code === 'KeyS') act({ type: 'skip' });
-      else return;
-      e.preventDefault();
-    };
-    window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
-  }, [view, act]);
+  useGameKeys(view?.phase, act);
 
   const newRoom = () => {
     if (!confirm('Создать новую комнату? Текущая игра останется на сервере, но пульт переключится.')) return;
-    store.del(KEY);
+    store.del(HOST_KEY);
     creating = null;
     setSession(null);
     void createOnce().then(setSession);

@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { isRoomCode, KIND_QUESTION, ownersPhrase, plural, POSTS, type BoardView, type PublicPlayer } from '@repostless/shared';
+import { isRoomCode, KIND_QUESTION, ownersPhrase, plural, POSTS, type BoardView, type HostAction, type PublicPlayer } from '@repostless/shared';
+import { Controls } from '../board/Controls';
 import { Feed, FeedSlide } from '../board/Feed';
 import { Podium } from '../board/Podium';
 import { ScrapeBadge } from '../board/ScrapeBadge';
-import { call, socket, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
+import { HOST_KEY, useGameKeys, type HostSession } from '../host/keys';
+import { call, socket, store, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
 import { Avatar, ConnectionBanner, KindIcon, Logo, QrCode } from '../ui/kit';
 import { sfx, unlockAudio } from '../ui/sounds';
 
@@ -22,6 +24,26 @@ export default function Board() {
   const attach = useCallback(() => call('board:attach', { code }), [code]);
   useAttach(code ? attach : null, (e) => setError(e.message));
 
+  // Доску открыли в браузере ведущего: ключ комнаты здесь есть, можно управлять прямо отсюда.
+  const host = store.get<HostSession>(HOST_KEY);
+  const hostToken = host?.code === code ? host.hostToken : null;
+  const [actError, setActError] = useState<string | null>(null);
+  const enableSound = useCallback(() => {
+    unlockAudio();
+    setSoundOn(true);
+  }, []);
+  const act = useCallback(
+    (action: HostAction) => {
+      // Нажатие клавиши разрешает браузеру звук, отдельная кнопка уже не нужна.
+      enableSound();
+      setActError(null);
+      call('host:action', { code, hostToken, action }).catch((e: Error) => setActError(e.message));
+    },
+    [code, hostToken, enableSound],
+  );
+  useGameKeys(view?.phase, hostToken ? act : null);
+  useKeepKeyboard(!!hostToken);
+
   if (!code) return <CodeEntry />;
   if (error) return <Center>{error}</Center>;
   if (!view) return <Center>Подключаюсь…</Center>;
@@ -30,15 +52,13 @@ export default function Board() {
     <div className="fixed inset-0 overflow-hidden bg-black">
       <ConnectionBanner connected={connected} />
       {view.phase === 'lobby' && <Lobby view={view} />}
-      {(view.phase === 'round' || view.phase === 'reveal') && view.round && <Game view={view} soundOn={soundOn} />}
+      {(view.phase === 'round' || view.phase === 'reveal') && view.round && <Game view={view} soundOn={soundOn} canSkip={!!hostToken} />}
+      {(view.phase === 'round' || view.phase === 'reveal') && view.round && hostToken && <Controls view={view} act={act} error={actError} />}
       {view.phase === 'podium' && <Podium players={view.players} />}
       {!soundOn && (
         <button
           type="button"
-          onClick={() => {
-            unlockAudio();
-            setSoundOn(true);
-          }}
+          onClick={enableSound}
           className="fixed bottom-6 left-6 z-40 rounded-full bg-white px-5 py-3 font-bold text-black shadow-xl"
         >
           🔊 Нажмите, чтобы включить звук
@@ -46,6 +66,22 @@ export default function Board() {
       )}
     </div>
   );
+}
+
+/** Клик по видео уводит клавиатуру в плеер TikTok: возвращаем её доске. */
+function useKeepKeyboard(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const back = () =>
+      window.setTimeout(() => {
+        if (document.activeElement instanceof HTMLIFrameElement) {
+          document.activeElement.blur();
+          window.focus();
+        }
+      });
+    window.addEventListener('blur', back);
+    return () => window.removeEventListener('blur', back);
+  }, [on]);
 }
 
 function Center({ children }: { children: React.ReactNode }) {
@@ -109,7 +145,7 @@ function Lobby({ view }: { view: BoardView }) {
 
 // ─── Игра ─────────────────────────────────────────────────────────
 
-function Game({ view, soundOn }: { view: BoardView; soundOn: boolean }) {
+function Game({ view, soundOn, canSkip }: { view: BoardView; soundOn: boolean; canSkip: boolean }) {
   const round = view.round!;
   const byId = useMemo(() => new Map(view.players.map((p) => [p.id, p])), [view.players]);
   const revealLabel = round.reveal ? ownersPhrase(round.reveal.owners) : null;
@@ -157,7 +193,7 @@ function Game({ view, soundOn }: { view: BoardView; soundOn: boolean }) {
       <RightPanel players={view.players} highlight={round.reveal?.gains} />
       {failed && !round.reveal && (
         <div className="absolute left-1/2 top-6 z-30 -translate-x-1/2 rounded-xl bg-brand px-4 py-2 font-semibold">
-          Видео не играет ({failed}). Ведущий может пропустить его.
+          Видео не играет ({failed}). {canSkip ? 'Нажмите S, чтобы пропустить.' : 'Ведущий может пропустить его.'}
         </div>
       )}
     </div>
