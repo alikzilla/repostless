@@ -185,7 +185,7 @@ function CollectPanel({ view, collector }: { view: HostView; collector: Collecto
           <p className="mt-1 max-w-[68ch] text-sm leading-relaxed text-white/70">
             Поставьте{' '}
             <a href={EXTENSION_URL} target="_blank" rel="noreferrer" className={`rounded underline underline-offset-4 hover:text-white ${FOCUS}`}>
-              «Сборщик репостов TikTok»
+              «Repostless: сборщик репостов»
             </a>{' '}
             на этом компьютере, войдите в TikTok и обновите страницу. Гости уже могут входить.
           </p>

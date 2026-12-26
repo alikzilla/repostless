@@ -41,7 +41,7 @@ Cloudflare выкладывает одну ветку репозитория `re
 
 ## Шаг 3. Расширение
 
-Поставьте [«Сборщик репостов TikTok»](https://github.com/alikzilla/tiktok-scraper) в Chrome на компьютере
+Поставьте [«Repostless: сборщик репостов»](https://github.com/alikzilla/repostless-extension) в Chrome на компьютере
 ведущего и войдите там в TikTok. Расширение знает адрес `repostless.<ваш-поддомен>.workers.dev` и `localhost`.
 Для другого адреса допишите его в `extension/manifest.json`, в `matches` у `bridge.js`.
 

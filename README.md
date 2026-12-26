@@ -12,7 +12,7 @@ Party-игра для компании: на ТВ крутится лента р
 Сайт живёт на Cloudflare (Workers + Durable Objects, бесплатный тариф): гости входят по коду,
 ссылке или QR из любого города. Как выложить: [docs/DEPLOY.md](docs/DEPLOY.md).
 
-Репосты собирает расширение Chrome [«Сборщик репостов TikTok»](https://github.com/alikzilla/tiktok-scraper)
+Репосты собирает расширение Chrome [«Repostless: сборщик репостов»](https://github.com/alikzilla/repostless-extension)
 в браузере ведущего. Нужны Chrome на компьютере, это расширение и вход в TikTok в том же Chrome.
 Терминал, Python и платные сервисы не нужны.
 

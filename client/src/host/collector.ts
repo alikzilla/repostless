@@ -6,7 +6,7 @@ import type { CollectedOutcome, HostAction, HostView, Post, PublicPlayer } from 
 import { store } from '../net/socket';
 import { forgetOld, recall, remember } from './found';
 
-export const EXTENSION_URL = 'https://github.com/alikzilla/tiktok-scraper';
+export const EXTENSION_URL = 'https://github.com/alikzilla/repostless-extension';
 /** Расширение подаёт голос каждые пару секунд; в фоне Chrome притормаживает его до раза в минуту. */
 const SILENCE_MS = 90_000;
 
