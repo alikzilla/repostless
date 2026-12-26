@@ -2,7 +2,7 @@
 // Телефон помнит подтверждённый профиль, и в следующий раз вход — одна кнопка.
 
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { isRoomCode, normalizeNick } from '@repostless/shared';
 import { call, store } from '../net/socket';
 import { Avatar, Logo, Spinner } from '../ui/kit';
@@ -121,6 +121,12 @@ export default function Join() {
           </form>
         </>
       )}
+      <p className="mt-5 text-center text-xs leading-relaxed text-dim">
+        Игроки комнаты увидят ваши открытые репосты и лайки.{' '}
+        <Link to="/privacy" target="_blank" className="underline underline-offset-4">
+          Данные и условия
+        </Link>
+      </p>
     </div>
   );
 }

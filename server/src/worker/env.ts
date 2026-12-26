@@ -7,6 +7,11 @@ export interface Env {
   PLAYED: DurableObjectNamespace<PlayedObject>;
   MEDIA: DurableObjectNamespace<MediaObject>;
   ASSETS: Fetcher;
+  /** В сборках веток этих ограничений нет. */
+  ROOMS_LIMIT?: RateLimit;
+  PROFILE_LIMIT?: RateLimit;
+  JOIN_LIMIT?: RateLimit;
+  UPLOAD_LIMIT?: RateLimit;
 }
 
 export const roomOf = (env: Env, code: string): DurableObjectStub<RoomObject> => env.ROOM.get(env.ROOM.idFromName(code));

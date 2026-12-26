@@ -7,7 +7,7 @@ import { FOCUS } from '../host/parts';
 import { LogoMark } from '../ui/kit';
 
 const ROLES = [
-  { to: '/host', title: 'Я ведущий', hint: 'создать комнату и вести игру', lead: true },
+  { to: '/host', title: 'Я ведущий', hint: 'с компьютера, в браузере Chrome', lead: true },
   { to: '/join', title: 'Я играю', hint: 'войти по коду комнаты', lead: false },
   { to: '/board', title: 'Общий экран', hint: 'лента для телевизора', lead: false },
 ] as const;
@@ -57,8 +57,18 @@ export default function Landing() {
                 <li key={rule}>{rule}</li>
               ))}
             </ol>
+            <p className="mt-4 leading-relaxed text-white/75">
+              <b className="text-white">Ведущему</b> нужны компьютер с Chrome, расширение и вход в TikTok: пульт подскажет, как поставить. <b className="text-white">Игрокам</b> хватит телефона и открытых вкладок «Репосты» и «Понравившиеся».
+            </p>
           </details>
         </nav>
+
+        <footer className="text-center text-sm leading-relaxed text-white/50">
+          Неофициальный проект, с TikTok не связан.{' '}
+          <Link to="/privacy" className={`rounded underline underline-offset-4 hover:text-white ${FOCUS}`}>
+            Данные и условия
+          </Link>
+        </footer>
       </div>
     </div>
   );

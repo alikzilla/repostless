@@ -3,7 +3,7 @@
 import type { CollectedOutcome } from '@repostless/shared';
 
 const KEY = 'rg:found';
-/** Картинки фото-постов лежат на сайте три недели, поэтому дольше двух не держим. */
+/** Картинки фото-постов лежат на сайте 15 дней, поэтому дольше двух недель не держим. */
 export const FOUND_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 /** Ник занимает около 60 КБ, а localStorage вмещает 5 МБ. */
 const MAX_NICKS = 30;

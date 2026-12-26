@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import type { HostAction, HostView } from '@repostless/shared';
 import { Game } from '../host/Game';
 import { useCollector } from '../host/collector';
+import { isHandheld } from '../host/device';
 import { HOST_KEY, useGameKeys, type HostSession } from '../host/keys';
 import { Lobby } from '../host/Lobby';
 import { Btn, FOCUS, RoomCode, Standings } from '../host/parts';
@@ -22,6 +23,29 @@ function createOnce(): Promise<HostSession> {
 }
 
 export default function Host() {
+  // С телефона комнату не создаём: собрать репосты там нечем.
+  const [go, setGo] = useState(() => !isHandheld() || !!store.get<HostSession>(HOST_KEY));
+  return go ? <Panel /> : <NeedComputer onGo={() => setGo(true)} />;
+}
+
+function NeedComputer({ onGo }: { onGo: () => void }) {
+  return (
+    <main className="mx-auto flex min-h-full max-w-md flex-col justify-center gap-6 px-6 py-10 text-center">
+      <h1 className="font-display text-3xl font-extrabold">Вести игру нужно с компьютера</h1>
+      <p className="leading-relaxed text-white/70">
+        Репосты собирает расширение Chrome, на телефоне его нет. Откройте на компьютере <b className="text-white">{window.location.host}</b> и нажмите «Я ведущий». Телефон пригодится, чтобы играть.
+      </p>
+      <Link to="/join" className={`rounded-2xl bg-brand py-4 text-lg font-bold ${FOCUS}`}>
+        Войти как игрок
+      </Link>
+      <button type="button" onClick={onGo} className={`rounded py-2 text-white/60 underline underline-offset-4 ${FOCUS}`}>
+        Всё равно открыть пульт
+      </button>
+    </main>
+  );
+}
+
+function Panel() {
   const [session, setSession] = useState<HostSession | null>(() => store.get<HostSession>(HOST_KEY));
   const [error, setError] = useState<string | null>(null);
   const view = useView<HostView>();
@@ -64,12 +88,26 @@ export default function Host() {
 
   const newRoom = () => {
     if (!confirm('Создать новую комнату? Текущая игра останется на сервере, но пульт переключится.')) return;
-    store.del(HOST_KEY);
+    // Прежнюю комнату отпускаем, только когда новая готова: сайт может отказать.
     creating = null;
-    setSession(null);
-    void createOnce().then(setSession);
+    setError(null);
+    createOnce().then(setSession, (e: Error) => {
+      creating = null;
+      setError(e.message);
+    });
   };
 
+  if (error && (!view || !session))
+    return (
+      <main className="mx-auto flex min-h-full max-w-md flex-col justify-center gap-6 px-6 text-center">
+        <p className="text-xl font-bold" role="alert">
+          {error}
+        </p>
+        <Btn tone="accent" size="lg" onClick={() => window.location.reload()}>
+          Попробовать ещё раз
+        </Btn>
+      </main>
+    );
   if (!view || !session) return <div className="grid h-full place-items-center text-dim">Создаю комнату…</div>;
 
   const playing = view.phase === 'round' || view.phase === 'reveal';

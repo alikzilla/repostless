@@ -21,6 +21,13 @@
       { "name": "MEDIA", "class_name": "MediaObject" }
     ]
   },
+  // Частота запросов с одного адреса. Суточный счёт комнат — в PlayedObject.
+  "ratelimits": [
+    { "name": "ROOMS_LIMIT", "namespace_id": "7101", "simple": { "limit": 5, "period": 60 } },
+    { "name": "PROFILE_LIMIT", "namespace_id": "7102", "simple": { "limit": 30, "period": 60 } },
+    { "name": "JOIN_LIMIT", "namespace_id": "7103", "simple": { "limit": 120, "period": 60 } },
+    { "name": "UPLOAD_LIMIT", "namespace_id": "7104", "simple": { "limit": 1000, "period": 60 } }
+  ],
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["RoomObject", "AgentObject", "MediaObject"] },
     // Агента больше нет, от него осталась память сыгранных постов.

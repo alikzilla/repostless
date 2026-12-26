@@ -7,6 +7,7 @@ import Landing from './routes/Landing';
 const Host = lazy(() => import('./routes/Host'));
 const Board = lazy(() => import('./routes/Board'));
 const Join = lazy(() => import('./routes/Join'));
+const Privacy = lazy(() => import('./routes/Privacy'));
 const Play = lazy(() => import('./routes/Play'));
 
 createRoot(document.getElementById('root')!).render(
@@ -19,6 +20,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/board" element={<Board />} />
           <Route path="/join" element={<Join />} />
           <Route path="/play" element={<Play />} />
+          <Route path="/privacy" element={<Privacy />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

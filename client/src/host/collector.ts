@@ -62,6 +62,17 @@ async function withMedia(session: Session, post: Post, media: Media): Promise<Po
   }
 }
 
+/** Картинки могли вытеснить с сайта раньше срока: такие фото-посты из памяти не берём. */
+async function withLiveMedia(outcome: CollectedOutcome): Promise<CollectedOutcome> {
+  const alive = await Promise.all(
+    outcome.posts.map(async (p) => {
+      if (p.type !== 'photo' || !p.images[0]) return true;
+      return fetch(`/cache/${p.images[0]}`, { method: 'HEAD', cache: 'no-store' }).then((r) => r.status !== 404, () => true);
+    }),
+  );
+  return { ...outcome, posts: outcome.posts.filter((_, i) => alive[i]) };
+}
+
 /** Один ник: от открытия вкладки до готового итога. */
 function collectNick(session: Session, nick: string, signal: AbortSignal, onText: (text: string) => void): Promise<CollectedOutcome> {
   return new Promise((resolve) => {
@@ -101,6 +112,8 @@ function collectNick(session: Session, nick: string, signal: AbortSignal, onText
 export interface Collector {
   /** Расширение стоит в этом браузере. */
   ready: boolean;
+  /** Подождали ответа и не дождались: расширения нет. */
+  missing: boolean;
   /** Кого собираем сейчас. */
   active: { playerId: string; text: string } | null;
   /** Кому ещё нужны посты. */
@@ -111,6 +124,7 @@ export interface Collector {
 
 export function useCollector(view: HostView | null, session: Session | null, send: (action: HostAction) => Promise<unknown>): Collector {
   const [ready, setReady] = useState(false);
+  const [waited, setWaited] = useState(false);
   const [active, setActive] = useState<Collector['active']>(null);
   const abort = useRef<AbortController | null>(null);
   /** Для кого уже заглянули в память: второй раз не ищем и не шлём. */
@@ -124,10 +138,12 @@ export function useCollector(view: HostView | null, session: Session | null, sen
     ask({ e: 'ping' });
     // Расширение могли поставить, пока страница открыта: после обновления страницы оно отзовётся сразу.
     const again = window.setTimeout(() => ask({ e: 'ping' }), 1000);
+    const enough = window.setTimeout(() => setWaited(true), 2000);
     forgetOld(store);
     return () => {
       stop();
       window.clearTimeout(again);
+      window.clearTimeout(enough);
     };
   }, []);
 
@@ -145,7 +161,10 @@ export function useCollector(view: HostView | null, session: Session | null, sen
       if (given.current.has(key)) continue;
       given.current.add(key);
       const outcome = recall(store, p.nick);
-      if (outcome) send({ type: 'collected', playerId: p.id, nick: p.nick, outcome }).catch(() => given.current.delete(key));
+      if (!outcome) continue;
+      withLiveMedia(outcome)
+        .then((live) => (live.posts.length ? send({ type: 'collected', playerId: p.id, nick: p.nick, outcome: live }) : null))
+        .catch(() => given.current.delete(key));
     }
   });
 
@@ -173,5 +192,5 @@ export function useCollector(view: HostView | null, session: Session | null, sen
     [session, send],
   );
 
-  return { ready, active, waiting, collect: (players) => void collect(players), cancel: () => abort.current?.abort() };
+  return { ready, missing: waited && !ready, active, waiting, collect: (players) => void collect(players), cancel: () => abort.current?.abort() };
 }

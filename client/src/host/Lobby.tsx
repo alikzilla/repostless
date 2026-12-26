@@ -12,7 +12,11 @@ import {
   type SourceMode,
   type WatchMode,
 } from '@repostless/shared';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { store } from '../net/socket';
 import { EXTENSION_URL, type Collector } from './collector';
+import { isChromium } from './device';
 import { QrCode } from '../ui/kit';
 import { FOCUS, Range, RoomCode, Segmented, ShareLink } from './parts';
 import { PlayerCard } from './PlayerCard';
@@ -134,12 +138,21 @@ export function Lobby({ view, act, collector }: { view: HostView; act: (a: HostA
   );
 }
 
+const RISK_KEY = 'rg:risk';
+
 /** Сбор репостов: кнопка, ход работы или подсказка, как поставить расширение. */
 function CollectPanel({ view, collector }: { view: HostView; collector: Collector }) {
   const { ready, active, waiting } = collector;
-  if (!active && !waiting.length) return null;
+  // Предупреждение о риске для аккаунта ведущий подтверждает один раз.
+  const [agreed, setAgreed] = useState(() => store.get<boolean>(RISK_KEY) === true);
+  if (!active && !collector.missing && !(ready && waiting.length)) return null;
   const confirmed = waiting.filter((p) => p.confirmed);
   const checking = waiting.filter((p) => !p.confirmed);
+  const start = (players: typeof waiting) => {
+    store.set(RISK_KEY, true);
+    setAgreed(true);
+    collector.collect(players);
+  };
   const names = (players: typeof waiting) => players.map((p) => p.name).join(', ');
   const nick = view.players.find((p) => p.id === active?.playerId)?.nick;
   const button = `h-12 shrink-0 rounded-xl px-5 font-bold transition-colors ${FOCUS}`;
@@ -168,29 +181,64 @@ function CollectPanel({ view, collector }: { view: HostView; collector: Collecto
               {confirmed.length > 0 && checking.length > 0 && `Ещё проверяют ник: ${names(checking)}. `}
               Откроется вкладка TikTok и закроется сама. Если появится капча, решите её там.
             </p>
+            {!agreed && (
+              <p className="mt-2 text-sm leading-relaxed text-white/70">
+                <b className="text-white">Автоматический сбор нарушает условия TikTok:</b> аккаунт, под которым вы вошли, могут ограничить. Лучше взять запасной.{' '}
+                <Link to="/privacy" target="_blank" className={`rounded underline underline-offset-4 hover:text-white ${FOCUS}`}>
+                  Данные и условия
+                </Link>
+              </p>
+            )}
           </div>
           {confirmed.length > 0 ? (
-            <button type="button" onClick={() => collector.collect(confirmed)} className={`${button} bg-brand hover:bg-[#ff4468]`}>
-              Собрать репосты
+            <button type="button" onClick={() => start(confirmed)} className={`${button} bg-brand hover:bg-[#ff4468]`}>
+              {agreed ? 'Собрать репосты' : 'Понятно, собрать репосты'}
             </button>
           ) : (
-            <button type="button" onClick={() => collector.collect(checking)} className={`${button} bg-white/10 hover:bg-white/20`}>
+            <button type="button" onClick={() => start(checking)} className={`${button} bg-white/10 hover:bg-white/20`}>
               Собрать, не дожидаясь
             </button>
           )}
         </>
       ) : (
-        <div>
-          <div className="font-bold">Чтобы собрать репосты, нужно расширение для Chrome</div>
-          <p className="mt-1 max-w-[68ch] text-sm leading-relaxed text-white/70">
-            Поставьте{' '}
-            <a href={EXTENSION_URL} target="_blank" rel="noreferrer" className={`rounded underline underline-offset-4 hover:text-white ${FOCUS}`}>
-              «Repostless: сборщик репостов»
-            </a>{' '}
-            на этом компьютере, войдите в TikTok и обновите страницу. Гости уже могут входить.
-          </p>
-        </div>
+        <Setup />
       )}
     </section>
+  );
+}
+
+/** Расширения нет: что сделать по шагам. */
+function Setup() {
+  const link = `rounded font-semibold text-white underline underline-offset-4 ${FOCUS}`;
+  if (!isChromium())
+    return (
+      <div>
+        <div className="font-bold">Откройте эту страницу в Chrome на компьютере</div>
+        <p className="mt-1 max-w-[68ch] text-sm leading-relaxed text-white/70">Репосты собирает расширение Chrome, в этом браузере оно не работает.</p>
+      </div>
+    );
+  return (
+    <div>
+      <div className="font-bold">Один раз поставьте расширение: оно собирает репосты</div>
+      <ol className="mt-3 max-w-[68ch] list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-white/70 marker:text-white/40">
+        <li>
+          <a href={`${EXTENSION_URL}/archive/refs/heads/main.zip`} className={link}>
+            Скачайте архив
+          </a>{' '}
+          и распакуйте. Папку потом не удаляйте.
+        </li>
+        <li>
+          Откройте в новой вкладке <code className="rounded bg-white/10 px-1.5 py-0.5 text-white">chrome://extensions</code> и включите справа вверху «Режим разработчика».
+        </li>
+        <li>Нажмите «Загрузить распакованное расширение» и выберите в архиве папку extension.</li>
+        <li>Войдите в TikTok в этом же Chrome и обновите эту страницу.</li>
+      </ol>
+      <p className="mt-3 text-sm text-white/70">
+        Гости уже могут входить.{' '}
+        <a href={EXTENSION_URL} target="_blank" rel="noreferrer" className={link}>
+          Подробнее о расширении
+        </a>
+      </p>
+    </div>
   );
 }

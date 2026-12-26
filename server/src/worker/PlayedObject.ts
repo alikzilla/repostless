@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { PlayedPosts } from '../room/RoomCore.js';
+import { dayOf, ROOMS_PER_DAY, ROOMS_PER_DAY_TOTAL } from '../limits.js';
 import type { Env } from './env.js';
 
 /** Столько сыгранный пост точно не повторяется в других комнатах: хватает на вечер. */
@@ -15,6 +16,25 @@ export class PlayedObject extends DurableObject<Env> {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS played (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS quota (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))');
+  }
+
+  /** Можно ли создать ещё одну комнату сегодня. Адрес храним только отпечатком и только до завтра. */
+  async allowRoom(address: string): Promise<boolean> {
+    const day = dayOf(Date.now());
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${day}:${address}`));
+    const who = Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
+    const count = (key: string) => this.sql.exec<{ n: number }>('SELECT n FROM quota WHERE day = ? AND who = ?', day, key).toArray()[0]?.n ?? 0;
+    if (count(who) >= ROOMS_PER_DAY || count('all') >= ROOMS_PER_DAY_TOTAL) return false;
+    for (const key of [who, 'all'])
+      this.sql.exec('INSERT INTO quota (day, who, n) VALUES (?, ?, 1) ON CONFLICT (day, who) DO UPDATE SET n = n + 1', day, key);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.parse(day) + 24 * 60 * 60 * 1000);
+    return true;
+  }
+
+  /** Полночь: вчерашние счётчики больше не нужны. */
+  override async alarm(): Promise<void> {
+    this.sql.exec('DELETE FROM quota WHERE day < ?', dayOf(Date.now()));
   }
 
   /** Комната показала эти посты. */

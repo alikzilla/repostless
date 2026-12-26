@@ -1,10 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { CLOSE_ROOM_GONE, type Post } from '@repostless/shared';
 import { RoomCore, type Connection, type ConnectionData, type StoredRoom } from '../room/RoomCore.js';
+import { Bucket, ROOM_MEDIA_BYTES, ROOM_MEDIA_FILES } from '../limits.js';
 import { playedOf, type Env } from './env.js';
 
-/** Файлов фото-постов на комнату: восемь игроков с запасом, но не бесплатный хостинг. */
-const MAX_MEDIA_FILES = 2000;
 /** Итог сбора по игроку — до 80 постов со ссылками TikTok. */
 const MAX_MESSAGE = 512 * 1024;
 
@@ -35,6 +34,7 @@ export class RoomObject extends DurableObject<Env> {
   /** Посты игроков, уже записанные в таблицу: сверяем по ссылке. */
   private savedPosts = new Map<string, Post[]>();
   private createdAt = 0;
+  private readonly buckets = new WeakMap<WebSocket, Bucket>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -88,12 +88,12 @@ export class RoomObject extends DurableObject<Env> {
   }
 
   /** Можно ли ведущему залить ещё один файл фото-поста. */
-  async allowMedia(hostToken: string): Promise<boolean> {
-    if (!this.core.room || this.expired() || hostToken !== this.core.room.hostToken) return false;
-    const files = Number(this.getMeta('media') ?? 0);
-    if (files >= MAX_MEDIA_FILES) return false;
-    this.setMeta('media', String(files + 1));
-    return true;
+  async allowMedia(hostToken: string, bytes: number): Promise<'ok' | 'denied' | 'full'> {
+    if (!this.core.room || this.expired() || hostToken !== this.core.room.hostToken) return 'denied';
+    const [files = 0, used = 0] = (this.getMeta('media') ?? '0 0').split(' ').map(Number);
+    if (files >= ROOM_MEDIA_FILES || used + bytes > ROOM_MEDIA_BYTES) return 'full';
+    this.setMeta('media', `${files + 1} ${used + bytes}`);
+    return 'ok';
   }
 
   // ─── WebSocket ─────────────────────────────────────────────────
@@ -114,6 +114,12 @@ export class RoomObject extends DurableObject<Env> {
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    let bucket = this.buckets.get(ws);
+    if (!bucket) this.buckets.set(ws, (bucket = new Bucket(100, 20, Date.now())));
+    if (!bucket.take(Date.now())) {
+      ws.close(1008, 'too many messages');
+      return;
+    }
     if (typeof message !== 'string' || message.length > MAX_MESSAGE) return;
     if (this.core.room && this.expired()) {
       this.expire();
