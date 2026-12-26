@@ -146,7 +146,7 @@ export function playerView(room: Room, playerId: string): PlayerView | null {
     others: room.players.filter((p) => p.id !== me.id).map((p) => ({ id: p.id, name: p.name })),
     round,
     standings: room.players
-      .map((p) => ({ id: p.id, name: p.name, score: p.score, place: place.get(p.id) ?? 1 }))
+      .map((p) => ({ id: p.id, name: p.name, score: p.score, place: place.get(p.id) ?? 1, avatar: room.phase === 'podium' ? p.profile?.avatar || null : null }))
       .sort((a, b) => a.place - b.place),
   };
 }

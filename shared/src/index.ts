@@ -127,7 +127,7 @@ export interface PublicPlayer {
   scrape: ScrapeInfo;
   /** У игрока 1–2 поста: ведущий решает, брать их или нет. */
   includeFew: boolean;
-  /** Аватар из TikTok (только ведущему и доске). */
+  /** Аватар из TikTok (ведущему и доске; игрокам — в итогах). */
   avatar: string | null;
   /** Игрок подтвердил «Да, это я». */
   confirmed: boolean;
@@ -224,7 +224,8 @@ export interface PlayerView {
   /** Все игроки, кроме себя: кнопки голосования. */
   others: { id: string; name: string }[];
   round: PlayerRound | null;
-  standings: { id: string; name: string; score: number; place: number }[];
+  /** `avatar` приходит только на итоговом экране. */
+  standings: { id: string; name: string; score: number; place: number; avatar: string | null }[];
 }
 
 export type View = BoardView | HostView | PlayerView;

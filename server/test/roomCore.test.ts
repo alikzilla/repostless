@@ -350,12 +350,18 @@ describe('карточка «Это вы?»', () => {
     expect(a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: 'x' }).error).toBe('Ник меняется только в лобби');
   });
 
-  it('аватар не уходит другим игрокам', () => {
-    const { w, a, ja } = lobby();
+  it('аватар уходит другим игрокам только в итогах', () => {
+    const { w, host, a, ja } = lobby();
     const b = w.connect();
-    b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya' });
+    const jb = b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya' }).data as { playerId: string };
     a.ask('player:confirm', { code: 'ABCD', token: ja.token, profile });
     expect(JSON.stringify(b.view<PlayerView>())).not.toContain(profile.avatar);
+    w.core.scrapeDone(ja.playerId, 'anya', { status: 'ok', posts: w.posts('a') });
+    w.core.scrapeDone(jb.playerId, 'borya', { status: 'ok', posts: w.posts('b') });
+    host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'start' } });
+    expect(JSON.stringify(b.view<PlayerView>())).not.toContain(profile.avatar);
+    while (w.core.room!.phase !== 'podium') w.core.hostAction({ type: 'next' });
+    expect(b.view<PlayerView>().standings.find((s) => s.id === ja.playerId)!.avatar).toBe(profile.avatar);
   });
 });
 

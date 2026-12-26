@@ -91,7 +91,7 @@ function Lobby({ view }: { view: BoardView }) {
           <div className="grid grid-cols-2 gap-3">
             {view.players.map((p) => (
               <div key={p.id} className="float-up flex items-center gap-4 rounded-2xl bg-panel p-4">
-                <Avatar name={p.name} size={56} />
+                <Avatar name={p.name} src={p.avatar ?? undefined} size={56} />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="truncate text-xl font-bold">
                     {p.name} <span className="text-sm font-normal text-dim">@{p.nick}</span>
@@ -230,7 +230,7 @@ function LeftPanel({ view, byId }: { view: BoardView; byId: Map<string, PublicPl
           <div className="flex items-center gap-4">
             <div className="flex -space-x-4">
               {reveal.owners.map((o) => (
-                <Avatar key={o.id} name={o.name} size={72} />
+                <Avatar key={o.id} name={o.name} src={byId.get(o.id)?.avatar ?? undefined} size={72} />
               ))}
             </div>
             <div>
@@ -255,9 +255,9 @@ function LeftPanel({ view, byId }: { view: BoardView; byId: Map<string, PublicPl
               const right = reveal.owners.some((o) => o.id === v.targetId);
               return (
                 <li key={v.voterId} className="flex items-center gap-3 rounded-xl bg-white/8 px-3 py-2 text-lg">
-                  <span className="font-semibold">{byId.get(v.voterId)?.name}</span>
+                  <VoteName player={byId.get(v.voterId)} className="font-semibold" />
                   <span className="text-dim">→</span>
-                  <span className={right ? 'text-brand-2' : 'text-dim line-through'}>{byId.get(v.targetId)?.name}</span>
+                  <VoteName target player={byId.get(v.targetId)} className={right ? 'text-brand-2' : 'text-dim line-through'} />
                   <span className="ml-auto font-bold tabular-nums">{right ? `+${reveal.gains[v.voterId] ?? 0}` : '0'}</span>
                 </li>
               );
@@ -270,6 +270,16 @@ function LeftPanel({ view, byId }: { view: BoardView; byId: Map<string, PublicPl
   );
 }
 
+function VoteName({ player, className, target = false }: { player: PublicPlayer | undefined; className: string; target?: boolean }) {
+  if (!player) return null;
+  return (
+    <span className={`flex items-center gap-2 ${target ? 'max-w-[42%] shrink-0' : 'min-w-0'}`}>
+      <Avatar name={player.name} src={player.avatar ?? undefined} size={28} />
+      <span className={`truncate ${className}`}>{player.name}</span>
+    </span>
+  );
+}
+
 function RightPanel({ players, highlight }: { players: PublicPlayer[]; highlight?: Record<string, number> }) {
   const sorted = [...players].sort((a, b) => b.score - a.score);
   return (
@@ -279,7 +289,7 @@ function RightPanel({ players, highlight }: { players: PublicPlayer[]; highlight
         {sorted.map((p, i) => (
           <div key={p.id} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${p.connected ? '' : 'opacity-40'}`}>
             <span className="w-5 text-right text-dim tabular-nums">{i + 1}</span>
-            <Avatar name={p.name} size={34} />
+            <Avatar name={p.name} src={p.avatar ?? undefined} size={34} />
             <span className="flex-1 truncate text-lg font-semibold">{p.name}</span>
             {highlight?.[p.id] ? <span className="pop-in text-sm font-bold text-brand-2">+{highlight[p.id]}</span> : null}
             <span className="w-16 text-right text-lg font-bold tabular-nums">{p.score}</span>

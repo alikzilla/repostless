@@ -308,8 +308,9 @@ function Final({ view }: { view: PlayerView }) {
       <p className="text-sm text-dim">Если ведущий начнёт ещё партию, вы останетесь в комнате.</p>
       <ol className="space-y-1 text-left">
         {view.standings.map((s) => (
-          <li key={s.id} className={`flex gap-3 rounded-xl px-4 py-2 ${s.id === view.me.id ? 'bg-brand/20' : 'bg-white/5'}`}>
+          <li key={s.id} className={`flex items-center gap-3 rounded-xl px-4 py-2 ${s.id === view.me.id ? 'bg-brand/20' : 'bg-white/5'}`}>
             <span className="w-6 text-dim">{s.place}</span>
+            <Avatar name={s.name} src={s.avatar ?? undefined} size={36} />
             <span className="flex-1 font-semibold">{s.name}</span>
             <span className="tabular-nums">{s.score}</span>
           </li>

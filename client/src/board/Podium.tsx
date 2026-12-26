@@ -28,7 +28,7 @@ export function Podium({ players }: { players: PublicPlayer[] }) {
       <div className="flex items-end gap-6">
         {order.map((p, i) => (
           <div key={p.id} className="pop-in flex w-56 flex-col items-center gap-3" style={{ animationDelay: `${i * 150}ms` }}>
-            <Avatar name={p.name} size={p.place === 1 ? 104 : 80} ring />
+            <Avatar name={p.name} src={p.avatar ?? undefined} size={p.place === 1 ? 144 : 112} ring />
             <div className="text-center">
               <div className="text-2xl font-bold">{p.name}</div>
               <div className="text-xl tabular-nums text-dim">{p.score}</div>
@@ -44,6 +44,7 @@ export function Podium({ players }: { players: PublicPlayer[] }) {
           {ranked.filter((p) => p.place > 3).map((p) => (
             <li key={p.id} className="flex items-center gap-4 rounded-xl bg-panel px-4 py-2">
               <span className="w-8 text-dim">{p.place}</span>
+              <Avatar name={p.name} src={p.avatar ?? undefined} size={40} />
               <span className="flex-1 font-semibold">{p.name}</span>
               <span className="tabular-nums">{p.score}</span>
             </li>
