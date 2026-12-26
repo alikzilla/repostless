@@ -133,7 +133,7 @@ export function useCollector(view: HostView | null, session: Session | null, sen
 
   useEffect(() => () => abort.current?.abort(), []);
 
-  const real = !!view && !view.mock && view.phase === 'lobby';
+  const real = !!view && view.phase === 'lobby';
   const waiting = real
     ? view.players.filter((p) => (p.scrape.status === 'queued' || p.scrape.status === 'running') && p.id !== active?.playerId)
     : [];

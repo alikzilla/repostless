@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HostView, PlayerView, Post } from '@rg/shared';
 import { cleanOutcome } from '../src/collected.js';
 import * as E from '../src/engine.js';
-import { RoomCore, scrapeInfo, type Connection, type ConnectionData, type RoomPorts, type ScrapeRequest } from '../src/room/RoomCore.js';
+import { RoomCore, scrapeInfo, type Connection, type ConnectionData, type RoomPorts } from '../src/room/RoomCore.js';
 
 /** Комната в памяти: соединения — массивы сообщений, время двигаем руками. */
 function world() {
@@ -10,21 +10,19 @@ function world() {
   let n = 0;
   let alarm: number | null = null;
   const conns: (Connection & { inbox: { e?: string; d?: unknown; a?: number; r?: unknown }[]; open: boolean })[] = [];
-  const scrapes: ScrapeRequest[] = [];
   const collected: Parameters<RoomPorts['collected']>[] = [];
   const played: string[] = [];
   const core = new RoomCore({
     connections: () => conns.filter((c) => c.open),
     save: () => {},
     setAlarm: (at) => (alarm = at),
-    scrape: (req) => scrapes.push(req),
     collected: (...args) => collected.push(args),
     played: (postIds) => played.push(...postIds),
     now: () => now,
     random: () => 0.5,
     randomToken: () => `t${++n}`,
   });
-  core.create('ABCD', 'host', { online: true, mock: true });
+  core.create('ABCD', 'host');
 
   function connect() {
     let data: ConnectionData = { role: null, playerId: null };
@@ -82,7 +80,6 @@ function world() {
   return {
     core,
     connect,
-    scrapes,
     collected,
     played,
     posts,
@@ -105,8 +102,8 @@ describe('комната по проводу', () => {
     const b = w.connect();
     a.ask('player:join', { code: 'ABCD', name: 'Аня', nick: 'anya' });
     b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya' });
-    w.scrapes.forEach((s, i) =>
-      w.core.scrapeDone(s.playerId, s.nick, { status: 'ok', posts: w.posts(`p${i}`) }, { online: true, mock: false }),
+    w.core.room!.players.forEach((s, i) =>
+      w.core.scrapeDone(s.id, s.nick, { status: 'ok', posts: w.posts(`p${i}`) }),
     );
     host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'start' } });
     const ends = () => host.view<HostView>().round!.videoEndsAt;
@@ -144,12 +141,11 @@ describe('комната по проводу', () => {
     const ja = a.ask('player:join', { code: 'ABCD', name: 'Аня', nick: '@anya' });
     const jb = b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya' });
     expect(ja.ok && jb.ok).toBe(true);
-    expect(w.scrapes.map((s) => s.nick)).toEqual(['anya', 'borya']);
-
-    const [sa, sb] = w.scrapes;
-    w.core.scrapeStarted(sa!.playerId, 'anya');
-    w.core.scrapeDone(sa!.playerId, 'anya', { status: 'ok', posts: w.posts('a') }, { online: true, mock: false });
-    w.core.scrapeDone(sb!.playerId, 'borya', { status: 'ok', posts: w.posts('b') }, { online: true, mock: false });
+    const [sa, sb] = w.core.room!.players;
+    expect([sa!.nick, sb!.nick]).toEqual(['anya', 'borya']);
+    w.core.scrapeStarted(sa!.id, 'anya');
+    w.core.scrapeDone(sa!.id, 'anya', { status: 'ok', posts: w.posts('a') });
+    w.core.scrapeDone(sb!.id, 'borya', { status: 'ok', posts: w.posts('b') });
     expect(host.view<HostView>().canStart).toBe(true);
 
     expect(host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'start' } }).ok).toBe(true);
@@ -175,27 +171,14 @@ describe('комната по проводу', () => {
 
   it('показанные посты уходят в общую память по одному разу, а чужие сыгранные не берутся', () => {
     const w = world();
-    const real = { online: true, mock: false };
     const a = w.core.join('Аня', 'anya');
     const b = w.core.join('Боря', 'borya');
-    w.core.scrapeDone(a.id, 'anya', { status: 'ok', posts: [...w.posts('a'), ...w.posts('c')] }, real, { recent: ['a1', 'a2', 'a3'], before: [] });
-    w.core.scrapeDone(b.id, 'borya', { status: 'ok', posts: w.posts('b') }, real, { recent: [], before: [] });
+    w.core.scrapeDone(a.id, 'anya', { status: 'ok', posts: [...w.posts('a'), ...w.posts('c')] }, { recent: ['a1', 'a2', 'a3'], before: [] });
+    w.core.scrapeDone(b.id, 'borya', { status: 'ok', posts: w.posts('b') }, { recent: [], before: [] });
     w.core.hostAction({ type: 'start' });
     expect(w.played).toHaveLength(1);
     while (w.core.room!.phase !== 'podium') w.core.hostAction({ type: 'next' });
     expect([...w.played].sort()).toEqual(['b1', 'b2', 'b3', 'c1', 'c2', 'c3']);
-  });
-
-  it('демо-посты в общую память не попадают', () => {
-    const w = world();
-    const demo = { online: true, mock: true };
-    const a = w.core.join('Аня', 'anya');
-    const b = w.core.join('Боря', 'borya');
-    w.core.scrapeDone(a.id, 'anya', { status: 'ok', posts: w.posts('a') }, demo, { recent: ['a1'], before: [] });
-    w.core.scrapeDone(b.id, 'borya', { status: 'ok', posts: w.posts('b') }, demo);
-    w.core.hostAction({ type: 'start' });
-    expect(w.core.room!.pool).toHaveLength(6);
-    expect(w.played).toEqual([]);
   });
 
   it('чужой токен ведущего не пускают, неизвестную комнату — тоже', () => {
@@ -217,30 +200,6 @@ describe('комната по проводу', () => {
     const again = w.connect();
     expect(again.ask('player:rejoin', { code: 'ABCD', token: j.token }).ok).toBe(true);
     expect(host.view<HostView>().players[0]!.connected).toBe(true);
-  });
-
-  it('боты в демо голосуют сами по будильнику', () => {
-    const w = world();
-    const host = w.connect();
-    host.ask('host:attach', { code: 'ABCD', hostToken: 'host' });
-    expect(host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'addBots' } }).ok).toBe(true);
-    // Ботам подтверждать ник нечем: их карточки сразу лицом вверх.
-    expect(host.view<HostView>().players.every((p) => p.confirmed)).toBe(true);
-    for (const [i, s] of w.scrapes.entries())
-      w.core.scrapeDone(s.playerId, s.nick, { status: 'ok', posts: w.posts(`p${i}`) }, { online: true, mock: true });
-    host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'start' } });
-    w.advance(3_100); // голосование открылось
-    for (let i = 0; i < 20; i++) w.advance(1_000);
-    expect(host.view<HostView>().phase).toBe('reveal');
-  });
-
-  it('ноутбук отвалился: ведущий видит это сразу', () => {
-    const w = world();
-    const host = w.connect();
-    host.ask('host:attach', { code: 'ABCD', hostToken: 'host' });
-    expect(host.view<HostView>().agentOnline).toBe(true);
-    w.core.agentChanged({ online: false, mock: false });
-    expect(host.view<HostView>().agentOnline).toBe(false);
   });
 
   it('выгнанный игрок получает kicked и больше не видит комнату', () => {
@@ -267,7 +226,7 @@ describe('честное нажатие', () => {
       const j = c.ask('player:join', { code: 'ABCD', name: nick, nick }).data as { playerId: string; token: string };
       return { c, ...j, nick };
     });
-    for (const p of phones) w.core.scrapeDone(p.playerId, p.nick, { status: 'ok', posts: w.posts(p.nick) }, { online: true, mock: false });
+    for (const p of phones) w.core.scrapeDone(p.playerId, p.nick, { status: 'ok', posts: w.posts(p.nick) });
     host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'start' } });
     w.advance(3_100);
     const room = w.core.room!;
@@ -332,45 +291,42 @@ describe('карточка «Это вы?»', () => {
   }
   const profile = { nickname: 'Аня', avatar: 'https://cdn/anya.jpg' };
 
-  it('профиль виден игроку и ведущему, игрок ещё не подтвердил', () => {
-    const { w, host, a, ja } = lobby();
-    w.core.scrapeProfile(ja.playerId, 'anya', profile);
-    const me = a.view<PlayerView>().me;
-    expect(me.profile).toEqual(profile);
-    expect(me.confirmed).toBe(false);
-    expect(host.view<HostView>().players[0]).toMatchObject({ avatar: profile.avatar, confirmed: false });
+  it('«Да, это я» подтверждает и показывает аватар ведущему', () => {
+    const { host, a, ja } = lobby();
+    expect(host.view<HostView>().players[0]).toMatchObject({ confirmed: false });
+    expect(a.ask('player:confirm', { code: 'ABCD', token: ja.token, profile }).ok).toBe(true);
+    expect(a.view<PlayerView>().me).toMatchObject({ profile, confirmed: true });
+    expect(host.view<HostView>().players[0]).toMatchObject({ avatar: profile.avatar, confirmed: true });
   });
 
-  it('«Да, это я» подтверждает', () => {
-    const { w, a, ja } = lobby();
-    w.core.scrapeProfile(ja.playerId, 'anya', profile);
+  it('TikTok не ответил: подтвердить можно и без профиля', () => {
+    const { a, ja } = lobby();
     expect(a.ask('player:confirm', { code: 'ABCD', token: ja.token }).ok).toBe(true);
-    expect(a.view<PlayerView>().me.confirmed).toBe(true);
+    expect(a.view<PlayerView>().me).toMatchObject({ profile: null, confirmed: true });
   });
 
-  it('смена ника: новый поиск, профиль и подтверждение сброшены', () => {
-    const { w, a, ja } = lobby();
-    w.core.scrapeProfile(ja.playerId, 'anya', profile);
-    a.ask('player:confirm', { code: 'ABCD', token: ja.token });
+  it('смена ника: сбор заново, профиль и подтверждение сброшены', () => {
+    const { a, ja } = lobby();
+    a.ask('player:confirm', { code: 'ABCD', token: ja.token, profile });
     expect(a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: '@Boris' }).ok).toBe(true);
     const me = a.view<PlayerView>().me;
     expect(me).toMatchObject({ nick: 'boris', profile: null, confirmed: false });
-    expect(w.scrapes.at(-1)).toMatchObject({ nick: 'boris' });
+    expect(me.scrape.status).toBe('queued');
   });
 
-  it('поздний профиль старого ника не применяется', () => {
+  it('поздний итог старого ника не применяется', () => {
     const { w, a, ja } = lobby();
     a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: 'boris' });
-    w.core.scrapeProfile(ja.playerId, 'anya', profile);
+    w.core.scrapeDone(ja.playerId, 'anya', { status: 'ok', posts: [], profile });
     expect(a.view<PlayerView>().me.profile).toBeNull();
   });
 
   it('итог поиска тоже приносит профиль, «нет такого ника» его стирает', () => {
     const { w, a, ja } = lobby();
-    w.core.scrapeDone(ja.playerId, 'anya', { status: 'ok', posts: w.posts('a'), profile }, { online: true, mock: false });
+    w.core.scrapeDone(ja.playerId, 'anya', { status: 'ok', posts: w.posts('a'), profile });
     expect(a.view<PlayerView>().me.profile).toEqual(profile);
     a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: 'nobody' });
-    w.core.scrapeDone(ja.playerId, 'nobody', { status: 'not_found', posts: [] }, { online: true, mock: false });
+    w.core.scrapeDone(ja.playerId, 'nobody', { status: 'not_found', posts: [] });
     expect(a.view<PlayerView>().me.profile).toBeNull();
   });
 
@@ -386,8 +342,8 @@ describe('карточка «Это вы?»', () => {
     expect(a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: '  ' }).error).toBe('Введите TikTok-ник');
     const b = w.connect();
     const jb = b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya' }).data as { playerId: string };
-    w.core.scrapeDone(ja.playerId, 'anya', { status: 'ok', posts: w.posts('a') }, { online: true, mock: false });
-    w.core.scrapeDone(jb.playerId, 'borya', { status: 'ok', posts: w.posts('b') }, { online: true, mock: false });
+    w.core.scrapeDone(ja.playerId, 'anya', { status: 'ok', posts: w.posts('a') });
+    w.core.scrapeDone(jb.playerId, 'borya', { status: 'ok', posts: w.posts('b') });
     // Неподтверждённые игроки старт не блокируют.
     expect(host.view<HostView>().canStart).toBe(true);
     host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'start' } });
@@ -395,10 +351,10 @@ describe('карточка «Это вы?»', () => {
   });
 
   it('аватар не уходит другим игрокам', () => {
-    const { w, ja } = lobby();
+    const { w, a, ja } = lobby();
     const b = w.connect();
     b.ask('player:join', { code: 'ABCD', name: 'Боря', nick: 'borya' });
-    w.core.scrapeProfile(ja.playerId, 'anya', profile);
+    a.ask('player:confirm', { code: 'ABCD', token: ja.token, profile });
     expect(JSON.stringify(b.view<PlayerView>())).not.toContain(profile.avatar);
   });
 });
@@ -431,7 +387,7 @@ describe('посты от расширения ведущего', () => {
     host.ask('host:action', { code: 'ABCD', hostToken: 'host', action });
     expect(w.collected).toHaveLength(1);
     const [id, nick, outcome] = w.collected[0]!;
-    w.core.scrapeDone(id, nick, outcome, { online: false, mock: false });
+    w.core.scrapeDone(id, nick, outcome);
     expect(host.view<HostView>().players[0]!.scrape).toMatchObject({ status: 'ok', reposts: 1 });
   });
 

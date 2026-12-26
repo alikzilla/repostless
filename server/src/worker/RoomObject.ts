@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
-import { CLOSE_ROOM_GONE, type AgentInfo, type Post, type ScrapeProfile } from '@rg/shared';
-import { RoomCore, type Connection, type ConnectionData, type PlayedPosts, type ScrapeOutcome, type StoredRoom } from '../room/RoomCore.js';
-import { agentOf, type Env } from './env.js';
+import { CLOSE_ROOM_GONE, type Post } from '@rg/shared';
+import { RoomCore, type Connection, type ConnectionData, type StoredRoom } from '../room/RoomCore.js';
+import { playedOf, type Env } from './env.js';
 
 /** Файлов фото-постов на комнату: восемь игроков с запасом, но не бесплатный хостинг. */
 const MAX_MEDIA_FILES = 2000;
@@ -22,8 +22,8 @@ function hex(bytes: number): string {
 /**
  * Одна комната. WebSocket всех участников держится через Hibernation API: между
  * сообщениями объект может уснуть и не тратить бесплатные лимиты, а соединения
- * остаются открытыми. Поэтому всё нужное лежит в SQLite объекта, а таймеры
- * раунда и голоса ботов идут на будильнике объекта.
+ * остаются открытыми. Поэтому всё нужное лежит в SQLite объекта, а таймер
+ * раунда идёт на будильнике объекта.
  *
  * Посты игроков пишутся отдельно от состояния: их много, а меняются они только
  * когда приходит результат поиска.
@@ -50,33 +50,21 @@ export class RoomObject extends DurableObject<Env> {
         if (at !== null) void this.ctx.storage.setAlarm(at);
         else this.scheduleExpiry();
       },
-      scrape: (req) => {
-        const code = this.core.room?.code;
-        if (!code) return;
-        this.ctx.waitUntil(
-          agentOf(this.env)
-            .requestScrape({ ...req, code })
-            .then((agent) => {
-              if (agent.online !== this.core.agent.online || agent.mock !== this.core.agent.mock) this.core.agentChanged(agent);
-            })
-            .catch((e: unknown) => console.error('[room] поиск не отдан ноутбуку:', e)),
-        );
-      },
       collected: (playerId, nick, outcome) => {
         this.ctx.waitUntil(
-          agentOf(this.env)
-            .playedAmong(outcome.posts.map((p) => p.id))
+          playedOf(this.env)
+            .among(outcome.posts.map((p) => p.id))
             .catch((e: unknown) => {
               console.error('[room] не узнал сыгранные посты:', e);
               return undefined;
             })
-            .then((played) => this.core.scrapeDone(playerId, nick, outcome, this.core.agent, played)),
+            .then((played) => this.core.scrapeDone(playerId, nick, outcome, played)),
         );
       },
       played: (postIds) => {
         this.ctx.waitUntil(
-          agentOf(this.env)
-            .recordPlayed(postIds)
+          playedOf(this.env)
+            .record(postIds)
             .catch((e: unknown) => console.error('[room] сыгранные посты не записаны:', e)),
         );
       },
@@ -87,15 +75,14 @@ export class RoomObject extends DurableObject<Env> {
     this.load();
   }
 
-  // ─── Вызовы от воркера и агента ─────────────────────────────────
+  // ─── Вызовы от воркера ─────────────────────────────────
 
   /** Создать комнату с этим кодом. false — код занят живой комнатой. */
   async create(code: string, hostToken: string): Promise<boolean> {
     if (this.core.room && !this.expired()) return false;
     this.erase();
-    const agent = await agentOf(this.env).register(code);
     this.createdAt = Date.now();
-    this.core.create(code, hostToken, agent);
+    this.core.create(code, hostToken);
     this.createdAt = this.core.room!.createdAt;
     return true;
   }
@@ -107,27 +94,6 @@ export class RoomObject extends DurableObject<Env> {
     if (files >= MAX_MEDIA_FILES) return false;
     this.setMeta('media', String(files + 1));
     return true;
-  }
-
-  async scrapeStarted(playerId: string, nick: string): Promise<void> {
-    this.core.scrapeStarted(playerId, nick);
-  }
-
-  async scrapeProfile(playerId: string, nick: string, profile: ScrapeProfile): Promise<void> {
-    this.core.scrapeProfile(playerId, nick, profile);
-  }
-
-  async scrapeDone(playerId: string, nick: string, outcome: ScrapeOutcome, agent: AgentInfo, played: PlayedPosts): Promise<void> {
-    this.core.scrapeDone(playerId, nick, outcome, agent, played);
-  }
-
-  async agentChanged(agent: AgentInfo): Promise<void> {
-    this.core.agentChanged(agent);
-  }
-
-  /** Жива ли комната: агенту, чтобы забыть закрытые. */
-  async alive(): Promise<boolean> {
-    return !!this.core.room && !this.expired();
   }
 
   // ─── WebSocket ─────────────────────────────────────────────────
@@ -224,8 +190,6 @@ export class RoomObject extends DurableObject<Env> {
       p.posts = posts.get(p.id) ?? [];
       this.savedPosts.set(p.id, p.posts);
     }
-    const agent = this.getMeta('agent');
-    if (agent) this.core.agent = JSON.parse(agent) as AgentInfo;
     this.core.restore(room);
     this.createdAt = room.createdAt;
   }
@@ -248,7 +212,6 @@ export class RoomObject extends DurableObject<Env> {
     }
     const state = { ...room, players: room.players.map((p) => ({ ...p, posts: [] })) };
     this.setMeta('state', JSON.stringify(state));
-    this.setMeta('agent', JSON.stringify(this.core.agent));
   }
 
   private erase(): void {

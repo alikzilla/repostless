@@ -108,7 +108,7 @@ export default function Join() {
       ) : (
         <>
           <p className="mb-8 text-dim">
-            Введите имя и свой ник в TikTok. Игра сама найдёт ваши репосты и лайки. Вкладки «Репосты» и «Понравившиеся» в профиле должны быть открыты.
+            Введите имя и свой ник в TikTok, а потом проверьте, что нашёлся ваш профиль. Вкладки «Репосты» и «Понравившиеся» в профиле должны быть открыты.
           </p>
           <form onSubmit={submit} className="mt-auto space-y-3">
             {codeField}
@@ -116,7 +116,7 @@ export default function Join() {
             <NickField value={nick} onChange={setNick} />
             {errorNote}
             <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-4 text-lg font-bold disabled:opacity-60">
-              {busy && <Spinner />} Войти
+              {busy && <Spinner />} Дальше
             </button>
           </form>
         </>

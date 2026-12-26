@@ -25,12 +25,10 @@ export interface Player {
   posts: Post[];
   includeFew: boolean;
   joinedAt: number;
-  /** Имя и аватар из TikTok: карточка «Это вы?». null — скрапер ещё не ответил. */
+  /** Имя и аватар из TikTok: карточка «Это вы?». null — ещё не знаем. */
   profile: ScrapeProfile | null;
   /** Игрок нажал «Да, это я» (или вошёл с запомненным подтверждённым профилем). */
   confirmed: boolean;
-  /** Тестовый игрок заглушки: голосует сам. */
-  bot?: boolean;
 }
 
 export interface PoolItem {

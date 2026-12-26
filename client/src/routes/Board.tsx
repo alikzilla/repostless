@@ -7,7 +7,7 @@ import { Feed, FeedSlide } from '../board/Feed';
 import { Podium } from '../board/Podium';
 import { ScrapeBadge } from '../board/ScrapeBadge';
 import { call, socket, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
-import { Avatar, ConnectionBanner, KindIcon, Logo, QrCode, usePublicUrl } from '../ui/kit';
+import { Avatar, ConnectionBanner, KindIcon, Logo, QrCode } from '../ui/kit';
 import { sfx, unlockAudio } from '../ui/sounds';
 
 export default function Board() {
@@ -55,7 +55,7 @@ function Center({ children }: { children: React.ReactNode }) {
 // ─── Лобби ─────────────────────────────────────────────────────────
 
 function Lobby({ view }: { view: BoardView }) {
-  const base = usePublicUrl();
+  const base = window.location.origin;
   const joinUrl = `${base}/join?code=${view.code}`;
   return (
     <div className="grid h-full grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-12 p-14">

@@ -1,10 +1,9 @@
-// Комната без транспорта: состояние движка, события участников, таймеры, боты и
+// Комната без транспорта: состояние движка, события участников, таймеры и
 // рассылка проекций. На Cloudflare её держит RoomObject, в тестах — память.
 
 import {
   normalizeNick,
   parseWireRequest,
-  type AgentInfo,
   type HostAction,
   type Post,
   type ScrapeInfo,
@@ -12,7 +11,7 @@ import {
   type ScrapeStatus,
   type View,
 } from '@rg/shared';
-import { cleanOutcome } from '../collected.js';
+import { cleanOutcome, cleanProfile } from '../collected.js';
 import * as E from '../engine.js';
 import { boardView, hostView, playerView } from '../projections.js';
 import { adjustVoteTime, RTT_SAMPLES, rttOf } from '../timing.js';
@@ -39,12 +38,7 @@ export interface Connection {
   setData(data: ConnectionData): void;
 }
 
-export interface ScrapeRequest {
-  playerId: string;
-  nick: string;
-}
-
-/** Итог поиска: от расширения ведущего или демо-агента. */
+/** Итог поиска: от расширения ведущего. */
 export interface ScrapeOutcome {
   status: Exclude<ScrapeStatus, 'queued' | 'running'>;
   posts: Post[];
@@ -59,8 +53,6 @@ export interface RoomPorts {
   save(room: E.Room): void;
   /** Разбудить комнату в этот момент (null — будить не нужно). */
   setAlarm(at: number | null): void;
-  /** Отдать поиск демо-агенту, если он есть. Ответ придёт через `scrapeStarted` / `scrapeDone`. */
-  scrape(request: ScrapeRequest): void;
   /** Расширение ведущего нашло посты: сверить с сыгранными и вернуть через `scrapeDone`. */
   collected(playerId: string, nick: string, outcome: ScrapeOutcome): void;
   /** Запомнить показанные посты для других комнат. */
@@ -70,12 +62,8 @@ export interface RoomPorts {
   randomToken(bytes: number): string;
 }
 
-/** Комната с ботами (демо) и временем их голосов в текущем раунде. */
+/** Комната в хранилище. */
 export interface StoredRoom extends E.Room {
-  /** Ноутбук ведущего в демо-режиме: можно добавить ботов. */
-  mock?: boolean;
-  /** Когда бот проголосует: `<раунд>:<бот>` → время. */
-  botDue?: Record<string, number>;
   /** Сколько постов из `used` уже отдано в общую память сыгранного. */
   reportedPlayed?: number;
 }
@@ -107,21 +95,17 @@ const EMPTY: ConnectionData = { role: null, playerId: null };
 
 export class RoomCore {
   room: StoredRoom | null = null;
-  /** Последнее, что известно о ноутбуке ведущего. */
-  agent: AgentInfo = { online: false, mock: false };
   private probeSeq = 0;
 
   constructor(private readonly ports: RoomPorts) {}
 
-  create(code: string, hostToken: string, agent: AgentInfo): void {
-    this.agent = agent;
-    this.room = { ...E.createRoom(code, hostToken, this.ports.now()), mock: agent.mock, botDue: {} };
+  create(code: string, hostToken: string): void {
+    this.room = E.createRoom(code, hostToken, this.ports.now());
     this.afterChange();
   }
 
   restore(room: StoredRoom): void {
     this.room = E.upgradeRoom(room) as StoredRoom;
-    this.room.botDue ??= {};
     // Кто на связи — решают живые соединения, а не сохранённый флаг.
     const present = new Set(
       this.ports
@@ -130,7 +114,7 @@ export class RoomCore {
         .filter((d) => d.role === 'player' && d.playerId)
         .map((d) => d.playerId!),
     );
-    for (const p of this.room.players) p.connected = !!p.bot || present.has(p.id);
+    for (const p of this.room.players) p.connected = present.has(p.id);
   }
 
   // ─── Входящие сообщения ──────────────────────────────────────
@@ -231,7 +215,11 @@ export class RoomCore {
       }
       case 'player:confirm': {
         const p = this.playerByToken(d);
-        this.mutate(() => (p.confirmed = true));
+        const profile = cleanProfile(d['profile']);
+        this.mutate(() => {
+          p.confirmed = true;
+          if (profile) p.profile = profile;
+        });
         return null;
       }
       case 'player:changeNick': {
@@ -244,7 +232,8 @@ export class RoomCore {
         p.profile = null;
         p.confirmed = false;
         p.posts = [];
-        this.scrape(p.id);
+        p.scrape = { status: 'queued', count: 0 };
+        this.afterChange();
         return null;
       }
       case 'player:vote': {
@@ -326,10 +315,6 @@ export class RoomCore {
           }
         }
         break;
-      case 'retryScrape':
-        if (room.phase !== 'lobby') throw new E.GameError('Только в лобби');
-        this.scrape(action.playerId);
-        return;
       case 'collecting':
         this.scrapeStarted(String(action.playerId), String(action.nick));
         return;
@@ -358,28 +343,8 @@ export class RoomCore {
       case 'playAgain':
         E.playAgain(room);
         break;
-      case 'addBots':
-        this.addBots();
-        return;
       default:
         throw new E.GameError('Неизвестное действие');
-    }
-    this.afterChange();
-  }
-
-  private addBots(): void {
-    const room = this.room!;
-    if (!room.mock) throw new E.GameError('Тестовые игроки есть только в демо-режиме ноутбука');
-    if (room.phase !== 'lobby') throw new E.GameError('Только в лобби');
-    const names = ['Аня', 'Боря', 'Вика', 'Гоша', 'Даша'];
-    let added = 0;
-    for (const name of names) {
-      if (added >= 3 || room.players.length >= MAX_PLAYERS) break;
-      if (room.players.some((p) => p.name === name)) continue;
-      const p = this.join(name, `bot_${name}`, true);
-      p.bot = true;
-      p.connected = true;
-      added++;
     }
     this.afterChange();
   }
@@ -418,16 +383,8 @@ export class RoomCore {
       confirmed,
     };
     room.players.push(player);
-    this.scrape(player.id);
-    return player;
-  }
-
-  private scrape(playerId: string): void {
-    const p = this.room!.players.find((x) => x.id === playerId);
-    if (!p) return;
-    p.scrape = { status: 'queued', count: 0 };
     this.afterChange();
-    this.ports.scrape({ playerId, nick: p.nick });
+    return player;
   }
 
   /** Поиск начался. */
@@ -435,18 +392,9 @@ export class RoomCore {
     this.updatePlayer(playerId, nick, (p) => (p.scrape = { status: 'running', count: 0 }));
   }
 
-  /** Скрапер узнал профиль игрока (имя и аватар): карточка «Это вы?». */
-  scrapeProfile(playerId: string, nick: string, profile: ScrapeProfile): void {
-    if (this.room?.phase !== 'lobby') return;
-    this.updatePlayer(playerId, nick, (p) => (p.profile = profile));
-  }
-
   /** Поиск закончен. */
-  scrapeDone(playerId: string, nick: string, outcome: ScrapeOutcome, agent: AgentInfo, played?: PlayedPosts): void {
-    this.agent = agent;
-    if (this.room) this.room.mock = agent.mock;
-    // В демо набор постов маленький и всегда один: там повторы между комнатами нормальны.
-    if (this.room && played && !agent.mock) {
+  scrapeDone(playerId: string, nick: string, outcome: ScrapeOutcome, played?: PlayedPosts): void {
+    if (this.room && played) {
       const add = (list: string[], ids: string[]) => [...new Set([...list, ...ids])];
       this.room.playedRecently = add(this.room.playedRecently, played.recent);
       this.room.playedBefore = add(this.room.playedBefore, played.before);
@@ -459,13 +407,6 @@ export class RoomCore {
     });
   }
 
-  /** Ноутбук подключился или отвалился: ведущему показываем сразу. */
-  agentChanged(agent: AgentInfo): void {
-    this.agent = agent;
-    if (this.room) this.room.mock = agent.mock;
-    this.broadcast();
-  }
-
   private updatePlayer(id: string, nick: string, fn: (p: E.Player) => void): void {
     const room = this.room;
     const p = room?.players.find((x) => x.id === id);
@@ -476,7 +417,7 @@ export class RoomCore {
     this.afterChange();
   }
 
-  // ─── Таймеры, боты, рассылка ──────────────────────────────────
+  // ─── Таймеры, рассылка ──────────────────────────────────
 
   mutate(fn: (room: StoredRoom, now: number) => void): void {
     if (!this.room) return;
@@ -484,66 +425,20 @@ export class RoomCore {
     this.afterChange();
   }
 
-  /** Сработал будильник: таймер раунда и голоса ботов. */
+  /** Сработал будильник: таймер раунда. */
   fireAlarm(): void {
-    const room = this.room;
-    if (!room) return;
-    const now = this.ports.now();
-    E.tick(room, now);
-    const r = room.round;
-    if (room.phase === 'round' && r && r.voteOpenAt !== null && r.pausedRemaining === null) {
-      for (const [key, at] of Object.entries(room.botDue ?? {})) {
-        if (at > now) continue;
-        delete room.botDue![key];
-        const [index, botId] = key.split(':');
-        if (Number(index) !== r.index || !botId || r.votes[botId] || room.phase !== 'round') continue;
-        const targets = room.players.filter((p) => p.id !== botId);
-        const target = targets[Math.floor(this.ports.random() * targets.length)];
-        if (!target) continue;
-        try {
-          E.vote(room, botId, target.id, now, now);
-        } catch {
-          /* голосование уже закрыто */
-        }
-      }
-    }
+    if (!this.room) return;
+    E.tick(this.room, this.ports.now());
     this.afterChange();
   }
 
-  /** Когда разбудить комнату: таймер раунда или ближайший голос бота. */
+  /** Когда разбудить комнату. */
   alarmAt(): number | null {
-    const room = this.room;
-    if (!room) return null;
-    const times: number[] = [];
-    const wake = E.nextWake(room);
-    if (wake !== null) times.push(wake);
-    const r = room.round;
-    if (room.phase === 'round' && r && r.voteOpenAt !== null && r.pausedRemaining === null)
-      times.push(...Object.values(room.botDue ?? {}));
-    return times.length ? Math.min(...times) : null;
-  }
-
-  /** Боты голосуют сами через 2–12 секунд после открытия голосования. */
-  private planBots(): void {
-    const room = this.room!;
-    const r = room.round;
-    room.botDue ??= {};
-    if (room.phase !== 'round' || !r) {
-      room.botDue = {};
-      return;
-    }
-    // Голоса прошлых раундов больше не нужны.
-    for (const key of Object.keys(room.botDue)) if (!key.startsWith(`${r.index}:`)) delete room.botDue[key];
-    if (r.voteOpenAt === null) return;
-    for (const bot of room.players.filter((p) => p.bot && !r.votes[p.id])) {
-      const key = `${r.index}:${bot.id}`;
-      if (room.botDue[key] === undefined) room.botDue[key] = r.voteOpenAt + 2000 + this.ports.random() * 10_000;
-    }
+    return this.room ? E.nextWake(this.room) : null;
   }
 
   afterChange(): void {
     if (!this.room) return;
-    this.planBots();
     this.reportPlayed(this.room);
     this.ports.save(this.room);
     this.ports.setAlarm(this.alarmAt());
@@ -555,14 +450,14 @@ export class RoomCore {
     const fresh = room.used.slice(room.reportedPlayed ?? 0);
     if (!fresh.length) return;
     room.reportedPlayed = room.used.length;
-    if (!room.mock) this.ports.played(fresh);
+    this.ports.played(fresh);
   }
 
   private viewFor(data: ConnectionData): View | null {
     const room = this.room;
     if (!room) return null;
     if (data.role === 'board') return boardView(room);
-    if (data.role === 'host') return hostView(room, this.agent);
+    if (data.role === 'host') return hostView(room);
     if (data.role === 'player' && data.playerId) return playerView(room, data.playerId);
     return null;
   }

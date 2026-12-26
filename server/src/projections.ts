@@ -1,7 +1,7 @@
 // Проекции по ролям. Главное правило: владелец текущего поста не попадает
 // ни в одну проекцию до раскрытия, кроме флага `mine` у самого владельца.
 
-import type { AgentInfo, BoardRound, BoardView, HostView, PlayerView, PostOwner, PublicPlayer } from '@rg/shared';
+import type { BoardRound, BoardView, HostView, PlayerView, PostOwner, PublicPlayer } from '@rg/shared';
 import { currentItem, eligibleVoters, kindOf, places, planPool, poolOptions, startCheck, videoEndsAt, type PoolItem, type Room } from './engine.js';
 
 function publicPlayers(room: Room): PublicPlayer[] {
@@ -83,7 +83,7 @@ export function boardView(room: Room): BoardView {
   };
 }
 
-export function hostView(room: Room, agent: AgentInfo = { online: false, mock: false }): HostView {
+export function hostView(room: Room): HostView {
   const why = room.phase === 'lobby' ? startCheck(room) : null;
   const { role: _role, ...rest } = boardView(room);
   return {
@@ -91,8 +91,6 @@ export function hostView(room: Room, agent: AgentInfo = { online: false, mock: f
     role: 'host',
     canStart: room.phase === 'lobby' && why === null,
     startHint: why,
-    mock: agent.mock,
-    agentOnline: agent.online,
   };
 }
 

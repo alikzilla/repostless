@@ -4,8 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@rg/shared": "*",
-    "qrcode-terminal": "^0.12.0"
+    "@rg/shared": "*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1"

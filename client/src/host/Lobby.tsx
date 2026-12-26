@@ -13,14 +13,14 @@ import {
   type WatchMode,
 } from '@rg/shared';
 import { EXTENSION_URL, type Collector } from './collector';
-import { QrCode, usePublicUrl } from '../ui/kit';
+import { QrCode } from '../ui/kit';
 import { FOCUS, Range, RoomCode, Segmented, ShareLink } from './parts';
 import { PlayerCard } from './PlayerCard';
 
 const MAX_PLAYERS = 8;
 
 export function Lobby({ view, act, collector }: { view: HostView; act: (a: HostAction) => void; collector: Collector }) {
-  const base = usePublicUrl();
+  const base = window.location.origin;
   const joinUrl = `${base}/join?code=${view.code}`;
   const unconfirmed = view.players.filter((p) => !p.confirmed).length;
 
@@ -53,7 +53,7 @@ export function Lobby({ view, act, collector }: { view: HostView; act: (a: HostA
             </h2>
             {unconfirmed > 0 && (
               <p className="text-sm text-white/60">
-                Красные карточки ещё не нажали «Да, это я» на телефоне. Начать можно и без этого.
+                Красные карточки ещё не нажали «Да, это я» на телефоне.
               </p>
             )}
           </div>
@@ -63,7 +63,7 @@ export function Lobby({ view, act, collector }: { view: HostView; act: (a: HostA
                 key={p.id}
                 p={p}
                 act={act}
-                retry={view.mock ? () => act({ type: 'retryScrape', playerId: p.id }) : collector.ready && !collector.active ? () => collector.collect([p]) : null}
+                retry={collector.ready && !collector.active ? () => collector.collect([p]) : null}
               />
             ))}
             {view.players.length === 0 && (
@@ -73,25 +73,7 @@ export function Lobby({ view, act, collector }: { view: HostView; act: (a: HostA
                 </p>
               </li>
             )}
-            {view.mock && view.players.length > 0 && view.players.length < MAX_PLAYERS && (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => act({ type: 'addBots' })}
-                  className={`flex min-h-[15.5rem] w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-white/15 p-4 text-center text-white/60 transition-colors hover:border-white/40 hover:text-white ${FOCUS}`}
-                >
-                  <span className="font-display text-3xl">+</span>
-                  <span className="text-sm font-semibold">Тестовые игроки</span>
-                  <span className="text-xs">голосуют сами</span>
-                </button>
-              </li>
-            )}
           </ul>
-          {view.mock && view.players.length === 0 && (
-            <button type="button" onClick={() => act({ type: 'addBots' })} className={`mt-4 text-sm text-white/60 underline underline-offset-4 hover:text-white ${FOCUS}`}>
-              Добавить тестовых игроков, они голосуют сами
-            </button>
-          )}
           {view.players.some((p) => p.scrape.status === 'login' || p.scrape.repostsNeedLogin) && (
             <p className="mt-4 max-w-[68ch] text-sm text-white/60">
               TikTok показывает чужие репосты только после входа. Войдите на tiktok.com в этом браузере и нажмите «Повторить» у игрока.
@@ -155,7 +137,10 @@ export function Lobby({ view, act, collector }: { view: HostView; act: (a: HostA
 /** Сбор репостов: кнопка, ход работы или подсказка, как поставить расширение. */
 function CollectPanel({ view, collector }: { view: HostView; collector: Collector }) {
   const { ready, active, waiting } = collector;
-  if (view.mock || (!active && !waiting.length)) return null;
+  if (!active && !waiting.length) return null;
+  const confirmed = waiting.filter((p) => p.confirmed);
+  const checking = waiting.filter((p) => !p.confirmed);
+  const names = (players: typeof waiting) => players.map((p) => p.name).join(', ');
   const nick = view.players.find((p) => p.id === active?.playerId)?.nick;
   const button = `h-12 shrink-0 rounded-xl px-5 font-bold transition-colors ${FOCUS}`;
   return (
@@ -176,14 +161,23 @@ function CollectPanel({ view, collector }: { view: HostView; collector: Collecto
       ) : ready ? (
         <>
           <div className="max-w-[56ch]">
-            <div className="font-bold">Ждут сбора репостов: {waiting.map((p) => p.name).join(', ')}</div>
+            <div className="font-bold">
+              {confirmed.length > 0 ? `Можно собирать: ${names(confirmed)}` : `Проверяют свой ник на телефоне: ${names(checking)}`}
+            </div>
             <p className="mt-1 text-sm leading-relaxed text-white/70">
+              {confirmed.length > 0 && checking.length > 0 && `Ещё проверяют ник: ${names(checking)}. `}
               Откроется вкладка TikTok и закроется сама. Если появится капча, решите её там.
             </p>
           </div>
-          <button type="button" onClick={() => collector.collect(waiting)} className={`${button} bg-brand hover:bg-[#ff4468]`}>
-            Собрать репосты
-          </button>
+          {confirmed.length > 0 ? (
+            <button type="button" onClick={() => collector.collect(confirmed)} className={`${button} bg-brand hover:bg-[#ff4468]`}>
+              Собрать репосты
+            </button>
+          ) : (
+            <button type="button" onClick={() => collector.collect(checking)} className={`${button} bg-white/10 hover:bg-white/20`}>
+              Собрать, не дожидаясь
+            </button>
+          )}
         </>
       ) : (
         <div>

@@ -142,28 +142,6 @@ export function QrCode({ value, size = 220 }: { value: string; size?: number }) 
   );
 }
 
-// ─── Адрес для гостей ──────────────────────────────────────────────
-
-/** Адрес в локальной сети от сервера: `localhost` на ноутбуке гостям не подходит. */
-export function usePublicUrl(): string {
-  const [url, setUrl] = useState(() => window.location.origin);
-  useEffect(() => {
-    void fetch('/api/info')
-      .then((r) => r.json())
-      .then((j: { publicUrl?: string }) => {
-        if (!j.publicUrl) return;
-        // В режиме разработки клиент на порту Vite, сервер на своём: берём хост сервера и наш порт.
-        const u = new URL(j.publicUrl);
-        if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-          u.port = window.location.port;
-          setUrl(u.origin);
-        } else setUrl(window.location.origin);
-      })
-      .catch(() => {});
-  }, []);
-  return url;
-}
-
 export function Spinner({ size = 18 }: { size?: number }) {
   return (
     <span

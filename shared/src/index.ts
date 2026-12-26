@@ -55,7 +55,7 @@ export interface PostStats {
   shares: number;
 }
 
-/** Пост в том виде, в каком его присылает расширение ведущего (или демо-набор). */
+/** Пост в том виде, в каком его присылает расширение ведущего . */
 export interface Post {
   id: string;
   type: PostType;
@@ -180,10 +180,6 @@ export interface HostView extends Omit<BoardView, 'role'> {
   role: 'host';
   canStart: boolean;
   startHint: string | null;
-  /** Идёт демо: посты из демо-набора, можно добавить ботов. */
-  mock: boolean;
-  /** Демо-агент на связи (`npm run agent:demo`). */
-  agentOnline: boolean;
 }
 
 export interface PlayerRound {
@@ -221,7 +217,7 @@ export interface PlayerView {
     score: number;
     place: number;
     scrape: ScrapeInfo;
-    /** Имя и аватар из TikTok для карточки «Это вы?»; null — скрапер ещё не ответил. */
+    /** Имя и аватар из TikTok для карточки «Это вы?»; null — ещё не знаем. */
     profile: ScrapeProfile | null;
     confirmed: boolean;
   };
@@ -239,8 +235,6 @@ export type HostAction =
   | { type: 'settings'; settings: Partial<Settings> }
   | { type: 'includeFew'; playerId: string; include: boolean }
   | { type: 'kick'; playerId: string }
-  /** Демо-режим: раздать игроку посты заново. */
-  | { type: 'retryScrape'; playerId: string }
   /** Расширение ведущего открыло профиль игрока. */
   | { type: 'collecting'; playerId: string; nick: string }
   /** Расширение закончило: посты и итог по вкладкам. */
@@ -252,9 +246,7 @@ export type HostAction =
   | { type: 'skip' }
   | { type: 'end' }
   /** С подиума обратно в лобби: те же игроки, новые посты. */
-  | { type: 'playAgain' }
-  /** Только в режиме заглушки: тестовые игроки, которые голосуют сами. */
-  | { type: 'addBots' };
+  | { type: 'playAgain' };
 
 /** Что собрало расширение ведущего по одному нику. */
 export interface CollectedOutcome {
@@ -263,13 +255,6 @@ export interface CollectedOutcome {
   error?: string;
   sources?: { reposts?: ScrapeStatus; likes?: ScrapeStatus };
   profile?: ScrapeProfile;
-}
-
-/** Состояние демо-агента. */
-export interface AgentInfo {
-  online: boolean;
-  /** Демо-режим: посты из демо-набора, можно добавить ботов. */
-  mock: boolean;
 }
 
 // ─── Сокет-события ─────────────────────────────────────────────────
@@ -293,7 +278,8 @@ export interface ClientToServer {
     p: { code: string; name: string; nick: string; confirmed?: boolean },
     cb: Ack<{ playerId: string; token: string }>,
   ) => void;
-  'player:confirm': (p: { code: string; token: string }, cb: Ack<null>) => void;
+  /** `profile` — что гость увидел на карточке «Это вы?». */
+  'player:confirm': (p: { code: string; token: string; profile?: ScrapeProfile }, cb: Ack<null>) => void;
   'player:changeNick': (p: { code: string; token: string; nick: string }, cb: Ack<null>) => void;
   'player:rejoin': (p: { code: string; token: string }, cb: Ack<{ playerId: string }>) => void;
   /** `reactionMs` — сколько кнопки горели на телефоне до нажатия; null — не горели. */
@@ -351,15 +337,7 @@ export function parseWireRequest(raw: string): WireRequest | null {
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const isRoomCode = (code: string): boolean => /^[A-HJ-NP-Z]{4}$/.test(code);
 
-// ─── Демо-агент ⇄ облако ──────────────────────────────────────────
-
-/** Задание агенту: раздать игроку посты. */
-export interface ScrapeJob {
-  id: string;
-  code: string;
-  playerId: string;
-  nick: string;
-}
+// ─── Профиль TikTok ───────────────────────────────────────────────
 
 /** Профиль игрока в TikTok для карточки «Это вы?». */
 export interface ScrapeProfile {
@@ -367,20 +345,9 @@ export interface ScrapeProfile {
   avatar: string;
 }
 
-/** Агент → облако. */
-export type AgentMessage =
-  | { e: 'hello'; d: { mock: boolean; lanUrl: string | null } }
-  | { e: 'started'; d: { jobId: string } }
-  /** Скрапер узнал профиль: приходит раньше итога, задание не закрывает. */
-  | { e: 'profile'; d: { jobId: string; profile: ScrapeProfile } }
-  | {
-      e: 'result';
-      d: {
-        jobId: string;
-        status: Exclude<ScrapeStatus, 'queued' | 'running'>;
-        posts: Post[];
-        error?: string;
-        sources?: { reposts?: ScrapeStatus; likes?: ScrapeStatus };
-        profile?: ScrapeProfile;
-      };
-    };
+/** Ответ `/api/profile/<ник>`: гость проверяет ник сразу после входа. */
+export type ProfileLookup =
+  | (ScrapeProfile & { status: 'ok'; followers: number | null; private: boolean })
+  | { status: 'not_found' }
+  /** TikTok не ответил: ник может быть и верным. */
+  | { status: 'unknown' };

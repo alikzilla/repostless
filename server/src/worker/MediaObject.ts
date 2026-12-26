@@ -11,7 +11,6 @@ export const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 /**
  * Картинки и музыка фото-постов. Ссылки TikTok быстро протухают,
  * поэтому браузер ведущего заливает файлы сюда: `media/<код комнаты>/<id поста>/1`.
- * Демо-агент кладёт свои в `media/demo/`.
  */
 export class MediaObject extends DurableObject<Env> {
   private readonly sql: SqlStorage;

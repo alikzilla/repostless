@@ -2,16 +2,13 @@ node_modules/
 data/
 .superpowers/brainstorm/
 .superpowers/sdd/
-scraper/.venv/
 scraper/out/
-__pycache__/
-.pytest_cache/
 .DS_Store
 client/dist/
 .env
 .wrangler/
 .dev.vars
 
-# Экспорт cookies для `scrape.py --import-cookies`: это вход в TikTok, в git ему нельзя.
+# Экспорт cookies — это вход в TikTok, в git ему нельзя.
 *cookies*.json
 *cookies*.txt

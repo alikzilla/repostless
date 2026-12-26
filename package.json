@@ -11,22 +11,15 @@
     "dev": "concurrently -n site,client -c cyan,magenta \"npm:dev:site\" \"npm:dev:client\"",
     "dev:site": "node -e \"require('fs').mkdirSync('client/dist',{recursive:true})\" && wrangler dev --ip 0.0.0.0 --port 8787",
     "dev:client": "npm run dev -w client",
-    "dev:agent": "CLIENT_PORT=5173 REPOSTLESS_URL=http://localhost:8787 tsx watch server/src/agent.ts",
-    "dev:mock": "concurrently -n site,client,agent -c cyan,magenta,yellow \"npm:dev:site\" \"npm:dev:client\" \"npm:dev:agent\"",
     "build": "npm run build -w client",
     "start": "npm run build && wrangler dev --ip 0.0.0.0 --port 8787",
-    "start:mock": "npm run build && concurrently -n site,agent -c cyan,yellow \"wrangler dev --ip 0.0.0.0 --port 8787\" \"REPOSTLESS_URL=http://localhost:8787 tsx server/src/agent.ts\"",
-    "agent:demo": "test -f data/cache/demo.json || npm run demo:data; tsx server/src/agent.ts",
     "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc --noEmit -p shared && tsc --noEmit -p server && tsc --noEmit -p server/tsconfig.worker.json && tsc --noEmit -p client",
-    "test": "vitest run",
-    "demo:data": "python3 scraper/demo.py",
-    "demo": "test -f data/cache/demo.json || npm run demo:data; npm run start:mock"
+    "test": "vitest run"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "concurrently": "^9.0.0",
-    "tsx": "^4.19.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0",
     "wrangler": "^4.176.1"

@@ -10,7 +10,6 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/ws': { target: site, ws: true },
-      '/agent': { target: site, ws: true },
       '/cache': site,
       '/api': site,
     },

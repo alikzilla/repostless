@@ -45,6 +45,11 @@ function cleanPost(value: unknown): Post | null {
   };
 }
 
+export function cleanProfile(value: unknown): ScrapeProfile | null {
+  const p = record(value);
+  return typeof p['nickname'] === 'string' ? { nickname: text(p['nickname'], 100), avatar: link(p['avatar']) } : null;
+}
+
 export function cleanOutcome(value: unknown): ScrapeOutcome {
   const o = record(value);
   const seen = new Set<string>();
@@ -61,9 +66,8 @@ export function cleanOutcome(value: unknown): ScrapeOutcome {
   const known: { reposts?: ScrapeStatus; likes?: ScrapeStatus } = {};
   for (const key of ['reposts', 'likes'] as const) if (sources[key] !== undefined) known[key] = status(sources[key]);
   if (Object.keys(known).length) out.sources = known;
-  const profile = record(o['profile']);
-  if (typeof profile['nickname'] === 'string')
-    out.profile = { nickname: text(profile['nickname'], 100), avatar: link(profile['avatar']) } satisfies ScrapeProfile;
+  const profile = cleanProfile(o['profile']);
+  if (profile) out.profile = profile;
   if (typeof o['error'] === 'string') out.error = text(o['error'], 200);
   return out;
 }

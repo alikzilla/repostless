@@ -85,11 +85,8 @@ function Header({ view }: { view: PlayerView }) {
 
 function Lobby({ view, session }: { view: PlayerView; session: PlayerSession }) {
   const s = view.me.scrape;
-  const searching = s.status === 'queued' || s.status === 'running';
-  // Карточка «Это вы?», пока ник не подтверждён. Если поиск кончился без профиля
-  // (капча, ошибка), подтверждать нечего — не держим человека на карточке.
-  if (!view.me.confirmed && (view.me.profile || searching || s.status === 'not_found'))
-    return <ProfileCard view={view} session={session} />;
+  // Сначала человек проверяет, что ник его: иначе соберём чужие репосты.
+  if (!view.me.confirmed) return <ProfileCard key={view.me.nick} view={view} session={session} />;
   const note =
     s.status === 'ok'
       ? s.repostsNeedLogin

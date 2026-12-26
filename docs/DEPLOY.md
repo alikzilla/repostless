@@ -74,16 +74,9 @@ Cloudflare выкладывает одну ветку репозитория `ti
 - **Ведущий видит «нужно расширение».** Обновите страницу после установки. Проверьте адрес сайта из шага 3.
 - **Живые логи сайта:** `npx wrangler tail`.
 
-## Демо без TikTok, с ботами
-
-Придумайте секрет (`openssl rand -hex 24`), добавьте его в Cloudflare: **Settings → Variables and Secrets** →
-тип **Secret**, имя `AGENT_TOKEN`. На компьютере: `cp .env.example .env`, впишите адрес сайта и тот же секрет,
-запустите `npm run agent:demo`. Пока агент работает, все комнаты получают демо-посты.
-
 ## Для тех, кто любит терминал
 
 ```bash
 npx wrangler login
 npm run deploy
-npx wrangler secret put AGENT_TOKEN
 ```
