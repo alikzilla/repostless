@@ -1,4 +1,4 @@
-// Источник-заглушка для проверки игры без TikTok: `SCRAPER=mock`.
+// Источник-заглушка для игры без TikTok: `npm run demo`, `npm run agent:demo`.
 // Ник определяет результат: `private…`, `empty…`, `captcha…`, `login…`, `few…` — соответствующие случаи,
 // `nolikes…` — лайки скрыты, `onlylikes…` — скрыты репосты, `missing…` — такого ника нет;
 // в нике есть `video` — первый пост будет настоящим видео TikTok;
@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import type { Post } from '@rg/shared';
-import type { RepostSource, ScrapeResult, SourceOptions } from './scraper.js';
+import type { ScrapeResult, SourceOptions } from './source.js';
 
 /** Настоящее публичное видео из документации TikTok Embed Player. */
 const REAL_VIDEO = { id: '6718335390845095173', author: 'scout2015' };
@@ -54,7 +54,7 @@ export function mockPosts(nick: string, n: number): Post[] {
   });
 }
 
-export class MockSource implements RepostSource {
+export class MockSource {
   private demo: Post[] | null = null;
   private assigned = new Map<string, number>();
 
@@ -88,18 +88,18 @@ export class MockSource implements RepostSource {
   async getReposts(nick: string, opts?: SourceOptions): Promise<ScrapeResult> {
     if (nick.startsWith('missing')) {
       await new Promise((r) => setTimeout(r, Math.min(500, this.delayMs)));
-      return { status: 'not_found', posts: [], error: 'status_code_10221', tookMs: 1 };
+      return { status: 'not_found', posts: [], error: 'status_code_10221' };
     }
     // Профиль заглушка «узнаёт» быстро, как настоящий скрапер после загрузки страницы.
     const profile = { nickname: nick.charAt(0).toUpperCase() + nick.slice(1), avatar: '' };
     setTimeout(() => opts?.onProfile?.(profile), Math.min(500, this.delayMs));
     await new Promise((r) => setTimeout(r, this.delayMs + (hash(nick) % 1500)));
     if (nick.startsWith('private'))
-      return { status: 'private', posts: [], error: 'reposts_hidden', tookMs: 1, sources: { reposts: 'private', likes: 'private' }, profile };
+      return { status: 'private', posts: [], error: 'reposts_hidden', sources: { reposts: 'private', likes: 'private' }, profile };
     if (nick.startsWith('login'))
-      return { status: 'login', posts: [], error: 'reposts:tab_missing', tookMs: 1, sources: { reposts: 'login', likes: 'private' }, profile };
-    if (nick.startsWith('empty')) return { status: 'empty', posts: [], tookMs: 1, sources: { reposts: 'empty', likes: 'empty' }, profile };
-    if (nick.startsWith('captcha')) return { status: 'captcha', posts: [], error: 'captcha', tookMs: 1 };
+      return { status: 'login', posts: [], error: 'reposts:tab_missing', sources: { reposts: 'login', likes: 'private' }, profile };
+    if (nick.startsWith('empty')) return { status: 'empty', posts: [], sources: { reposts: 'empty', likes: 'empty' }, profile };
+    if (nick.startsWith('captcha')) return { status: 'captcha', posts: [], error: 'captcha' };
     const few = nick.startsWith('few');
     const nReposts = nick.startsWith('onlylikes') ? 0 : few ? 2 : 6;
     const nLikes = nick.startsWith('nolikes') || few ? 0 : 4;
@@ -112,7 +112,6 @@ export class MockSource implements RepostSource {
       status: 'ok',
       posts,
       profile,
-      tookMs: 1,
       sources: { reposts: nReposts ? 'ok' : 'private', likes: nick.startsWith('nolikes') ? 'private' : 'ok' },
     };
   }

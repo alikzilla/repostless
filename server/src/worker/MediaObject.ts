@@ -3,15 +3,15 @@ import type { Env } from './env.js';
 
 /** Строка SQLite в Durable Object — до 2 МБ, поэтому файл режем на куски. */
 const CHUNK = 1024 * 1024;
-/** Картинки фото-постов живут три недели: кэш скрапера на ноутбуке — до 14 дней, комнаты — сутки. */
+/** Картинки фото-постов живут три недели: браузер ведущего помнит найденное до 14 дней, комнаты — сутки. */
 const KEEP_MS = 21 * 24 * 60 * 60 * 1000;
 /** Самый большой файл, который берём. */
 export const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 
 /**
- * Картинки и музыка фото-постов. Скрапер скачивает их на ноутбук, а агент
- * заливает сюда, чтобы их видели телефоны где угодно. Путь тот же, что в
- * кэше скрапера: `media/<id поста>/1.jpg`.
+ * Картинки и музыка фото-постов. Ссылки TikTok быстро протухают,
+ * поэтому браузер ведущего заливает файлы сюда: `media/<код комнаты>/<id поста>/1`.
+ * Демо-агент кладёт свои в `media/demo/`.
  */
 export class MediaObject extends DurableObject<Env> {
   private readonly sql: SqlStorage;
@@ -37,6 +37,7 @@ export class MediaObject extends DurableObject<Env> {
       'content-type': file.type,
       'content-length': String(file.size),
       'cache-control': 'public, max-age=21600',
+      'x-content-type-options': 'nosniff',
     };
     if (request.method === 'HEAD') return new Response(null, { headers });
     const body = new Uint8Array(file.size);

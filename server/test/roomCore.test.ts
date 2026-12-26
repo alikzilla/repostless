@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { HostView, PlayerView, Post } from '@rg/shared';
+import { cleanOutcome } from '../src/collected.js';
 import * as E from '../src/engine.js';
-import { RoomCore, scrapeInfo, type Connection, type ConnectionData, type ScrapeRequest } from '../src/room/RoomCore.js';
+import { RoomCore, scrapeInfo, type Connection, type ConnectionData, type RoomPorts, type ScrapeRequest } from '../src/room/RoomCore.js';
 
 /** Комната в памяти: соединения — массивы сообщений, время двигаем руками. */
 function world() {
@@ -10,12 +11,14 @@ function world() {
   let alarm: number | null = null;
   const conns: (Connection & { inbox: { e?: string; d?: unknown; a?: number; r?: unknown }[]; open: boolean })[] = [];
   const scrapes: ScrapeRequest[] = [];
+  const collected: Parameters<RoomPorts['collected']>[] = [];
   const played: string[] = [];
   const core = new RoomCore({
     connections: () => conns.filter((c) => c.open),
     save: () => {},
     setAlarm: (at) => (alarm = at),
     scrape: (req) => scrapes.push(req),
+    collected: (...args) => collected.push(args),
     played: (postIds) => played.push(...postIds),
     now: () => now,
     random: () => 0.5,
@@ -80,6 +83,7 @@ function world() {
     core,
     connect,
     scrapes,
+    collected,
     played,
     posts,
     advance: (ms: number) => {
@@ -351,7 +355,7 @@ describe('карточка «Это вы?»', () => {
     expect(a.ask('player:changeNick', { code: 'ABCD', token: ja.token, nick: '@Boris' }).ok).toBe(true);
     const me = a.view<PlayerView>().me;
     expect(me).toMatchObject({ nick: 'boris', profile: null, confirmed: false });
-    expect(w.scrapes.at(-1)).toMatchObject({ nick: 'boris', fresh: true });
+    expect(w.scrapes.at(-1)).toMatchObject({ nick: 'boris' });
   });
 
   it('поздний профиль старого ника не применяется', () => {
@@ -408,5 +412,50 @@ describe('итог поиска на карточке', () => {
   it('репосты просто закрыты — вход не поможет', () => {
     const info = scrapeInfo({ status: 'private', posts: [], sources: { reposts: 'private', likes: 'private' } }, []);
     expect(info.repostsNeedLogin).toBeUndefined();
+  });
+});
+
+describe('посты от расширения ведущего', () => {
+  const post = (id: string, extra = {}) => ({ id, type: 'video', kind: 'repost', images: [], ...extra });
+
+  it('комната принимает их только с ключом ведущего и показывает ход', () => {
+    const w = world();
+    const host = w.connect();
+    host.ask('host:attach', { code: 'ABCD', hostToken: 'host' });
+    const guest = w.connect();
+    const { playerId } = guest.ask('player:join', { code: 'ABCD', name: 'Аня', nick: 'anya' }).data as { playerId: string };
+    const action = { type: 'collected', playerId, nick: 'anya', outcome: { status: 'ok', posts: [post('70000001')] } };
+    expect(guest.ask('host:action', { code: 'ABCD', hostToken: 'x', action }).ok).toBe(false);
+    host.ask('host:action', { code: 'ABCD', hostToken: 'host', action: { type: 'collecting', playerId, nick: 'anya' } });
+    expect(host.view<HostView>().players[0]!.scrape.status).toBe('running');
+    host.ask('host:action', { code: 'ABCD', hostToken: 'host', action });
+    expect(w.collected).toHaveLength(1);
+    const [id, nick, outcome] = w.collected[0]!;
+    w.core.scrapeDone(id, nick, outcome, { online: false, mock: false });
+    expect(host.view<HostView>().players[0]!.scrape).toMatchObject({ status: 'ok', reposts: 1 });
+  });
+
+  it('чужие ссылки, пути и лишние поля отсекаются', () => {
+    const out = cleanOutcome({
+      status: 'ok',
+      sources: { reposts: 'ok', likes: 'что-то' },
+      profile: { nickname: 'Аня', avatar: 'javascript:alert(1)' },
+      posts: [
+        post('70000001', { cover: 'http://x', authorAvatar: 'https://cdn/a.jpg', extra: 1, stats: { likes: 5, shares: 'много' } }),
+        post('70000001'),
+        post('../../1'),
+        post('70000002', { type: 'photo', images: ['https://evil/1.jpg', 'media/../x'] }),
+        post('70000003', { type: 'photo', images: ['media/ABCD/70000003/1'], audio: 'media/ABCD/70000003/audio' }),
+        null,
+      ],
+    });
+    expect(out.posts.map((p) => p.id)).toEqual(['70000001', '70000003']);
+    expect(out.posts[0]).toMatchObject({ cover: '', authorAvatar: 'https://cdn/a.jpg', stats: { likes: 5, shares: 0 } });
+    expect(out.posts[0]).not.toHaveProperty('extra');
+    expect(out.posts[1]!.audio).toBe('media/ABCD/70000003/audio');
+    expect(out.sources).toEqual({ reposts: 'ok', likes: 'error' });
+    expect(out.profile).toEqual({ nickname: 'Аня', avatar: '' });
+    expect(cleanOutcome(null)).toEqual({ status: 'error', posts: [] });
+    expect(cleanOutcome({ status: 'ok', posts: [] }).status).toBe('empty');
   });
 });

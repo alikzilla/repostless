@@ -1,13 +1,9 @@
-// Ноутбук ведущего: агент скрапера. Игра живёт на сайте (Cloudflare), а репосты
-// ищет Python-скрапер здесь, с домашнего IP и с входом в TikTok. Агент держит
-// WebSocket с сайтом, берёт задания «найди посты @ника», ищет их через ту же
-// очередь и кэш, что и раньше, заливает на сайт картинки фото-постов и отдаёт итог.
+// Демо-агент: раздаёт игрокам посты из демо-набора вместо настоящих репостов.
+// Для настоящей игры не нужен: репосты собирает расширение в браузере ведущего.
 //
-//   npm run agent          адрес сайта и секрет из .env (REPOSTLESS_URL, AGENT_TOKEN)
-//   npm run agent:demo     демо-набор вместо TikTok, можно добавить ботов
+//   npm run agent:demo     для сайта из .env (REPOSTLESS_URL, AGENT_TOKEN)
+//   npm run demo           вместе с локальным сайтом
 
-import { spawnSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +11,6 @@ import qrcode from 'qrcode-terminal';
 import type { AgentMessage, ScrapeJob } from '@rg/shared';
 import { MediaUploader } from './mediaUpload.js';
 import { MockSource } from './mockSource.js';
-import { PythonSource, ScrapeService } from './scraper.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const DATA = path.join(ROOT, 'data');
@@ -25,7 +20,6 @@ try {
 } catch {
   /* файла нет — берём из окружения */
 }
-const MOCK = process.env.SCRAPER === 'mock';
 const SITE = (process.env.REPOSTLESS_URL ?? 'http://localhost:8787').replace(/\/+$/, '');
 const TOKEN = process.env.AGENT_TOKEN ?? '';
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(SITE);
@@ -35,14 +29,7 @@ const SILENCE_LIMIT_MS = 45_000;
 
 const log = (...a: unknown[]) => console.log('[agent]', ...a);
 
-// Заглушка раздаёт демо-посты по порядку входа: старый кэш после перезапуска дал бы пересечения.
-if (MOCK) rmSync(path.join(DATA, 'cache-mock'), { recursive: true, force: true });
-
-const scraper = new ScrapeService(
-  MOCK ? new MockSource(1500, path.join(DATA, 'cache', 'demo.json')) : new PythonSource(path.join(ROOT, 'scraper')),
-  path.join(DATA, MOCK ? 'cache-mock' : 'cache'),
-  !MOCK,
-);
+const source = new MockSource(1500, path.join(DATA, 'cache', 'demo.json'));
 
 function lanAddress(): string | null {
   for (const list of Object.values(networkInterfaces()))
@@ -70,12 +57,10 @@ function send(msg: AgentMessage) {
 }
 
 async function run(job: ScrapeJob) {
-  log(`ищу @${job.nick} для комнаты ${job.code}${job.headful ? ' (с окном браузера)' : ''}`);
+  log(`посты для @${job.nick} для комнаты ${job.code}`);
   try {
-    const res = await scraper.get(job.nick, {
-      fresh: job.fresh,
-      headful: job.headful,
-      onStart: () => send({ e: 'started', d: { jobId: job.id } }),
+    send({ e: 'started', d: { jobId: job.id } });
+    const res = await source.getReposts(job.nick, {
       onProfile: (profile) => send({ e: 'profile', d: { jobId: job.id, profile } }),
     });
     const posts = res.status === 'ok' ? await media.upload(res.posts) : [];
@@ -98,8 +83,8 @@ function connect() {
   sock.onopen = () => {
     delay = 500;
     lastHeard = Date.now();
-    send({ e: 'hello', d: { mock: MOCK, lanUrl: lanUrl() } });
-    log(`на связи с ${SITE}${MOCK ? ' (демо-режим)' : ''}`);
+    send({ e: 'hello', d: { mock: true, lanUrl: lanUrl() } });
+    log(`на связи с ${SITE} (демо-режим)`);
   };
   sock.onmessage = (ev) => {
     lastHeard = Date.now();
@@ -122,7 +107,7 @@ function connect() {
     if (ws !== sock) return;
     ws = null;
     if (ev.code === 4000) {
-      log('к сайту подключился другой ноутбук, этот отключаю');
+      log('к сайту подключился другой агент, этот отключаю');
       process.exit(0);
     }
     if (ev.code === 1008 || ev.reason) log(`сайт закрыл соединение: ${ev.code} ${ev.reason}`);
@@ -149,37 +134,13 @@ setInterval(() => {
   ws.send('ping');
 }, HEARTBEAT_MS);
 
-console.log(`\n  Repostless — ноутбук ведущего${MOCK ? ' (демо-режим)' : ''}`);
+console.log(`\n  Repostless — демо-режим`);
 console.log(`  Сайт: ${SITE}`);
 const lan = lanUrl();
 if (lan) {
   console.log(`  Ведущий: ${lan}/host\n  Гости заходят по QR на доске или здесь:`);
   qrcode.generate(`${lan}/join`, { small: true });
 } else {
-  console.log(`  Ведущий: ${SITE}/host\n  Окно оставьте открытым: пока оно работает, игра находит репосты.\n`);
+  console.log(`  Ведущий: ${SITE}/host\n  Окно оставьте открытым: пока оно работает, игроки получают посты из демо-набора.\n`);
 }
-/** Без Apify (или входа в TikTok) скрапер не увидит чужие репосты: предупредить сразу, а не после первого игрока. */
-function warnIfLoggedOut() {
-  if (MOCK) return;
-  if (process.env.APIFY_TOKEN) {
-    log(`репосты собирает Apify (${process.env.APIFY_REPOSTS_ACTOR ?? 'maximedupre/tiktok-reposts'})`);
-    return;
-  }
-  log('⚠ нет APIFY_TOKEN в .env: репосты TikTok нашему браузеру не отдаёт, будут только лайки. Бесплатный токен: apify.com → Settings → API & Integrations.');
-  const res = spawnSync('uv', ['run', 'scrape.py', '--check-login'], { cwd: path.join(ROOT, 'scraper'), encoding: 'utf8', timeout: 60_000 });
-  if (res.error) {
-    log(`скрапер не запускается: ${res.error.message}. Нужен uv (https://docs.astral.sh/uv/) и \`uv run playwright install chromium\` в scraper/`);
-    return;
-  }
-  let loggedIn: boolean | null = null;
-  try {
-    loggedIn = (JSON.parse(res.stdout.trim().split('\n').pop() ?? '') as { loggedIn?: boolean }).loggedIn ?? null;
-  } catch {
-    log(`не смог проверить вход в TikTok: ${(res.stderr || res.stdout).trim().slice(-300)}`);
-    return;
-  }
-  if (!loggedIn) log('в браузере скрапера нет входа в TikTok (`npm run login`): без него и без Apify репостов не будет.');
-}
-
-warnIfLoggedOut();
 connect();

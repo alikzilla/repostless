@@ -1,7 +1,7 @@
 {
   // Repostless на Cloudflare, как Свояк: Worker отдаёт собранный клиент, API и WebSocket комнат.
-  // Комнаты, связь с ноутбуком ведущего и картинки фото-постов живут в Durable Objects (бесплатный тариф).
-  // Репосты ищет ноутбук ведущего (`npm run agent`): Python-скрапер в облаке не запустить.
+  // Комнаты, связь с демо-агентом и картинки фото-постов живут в Durable Objects (бесплатный тариф).
+  // Репосты собирает расширение Chrome у ведущего.
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "repostless",
   "main": "server/src/worker/index.ts",

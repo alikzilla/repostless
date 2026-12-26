@@ -92,7 +92,7 @@ export function ProfileCard({ view, session }: { view: PlayerView; session: Sess
           <Spinner size={28} />
         </div>
         <div>
-          <div className="font-display text-xl font-extrabold">Ищем ваш профиль…</div>
+          <div className="font-display text-xl font-extrabold">{me.scrape.status === 'queued' ? 'Ждём ведущего: он соберёт репосты' : 'Ищем ваш профиль…'}</div>
           <div className="mt-1 text-dim">@{me.nick}</div>
         </div>
         <button type="button" onClick={() => setEditing(true)} className="text-sm text-dim underline underline-offset-4">

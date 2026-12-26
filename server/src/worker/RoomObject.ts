@@ -3,6 +3,11 @@ import { CLOSE_ROOM_GONE, type AgentInfo, type Post, type ScrapeProfile } from '
 import { RoomCore, type Connection, type ConnectionData, type PlayedPosts, type ScrapeOutcome, type StoredRoom } from '../room/RoomCore.js';
 import { agentOf, type Env } from './env.js';
 
+/** Файлов фото-постов на комнату: восемь игроков с запасом, но не бесплатный хостинг. */
+const MAX_MEDIA_FILES = 2000;
+/** Итог сбора по игроку — до 80 постов со ссылками TikTok. */
+const MAX_MESSAGE = 512 * 1024;
+
 /** Комната живёт сутки с момента создания, потом стирается сама. */
 export const ROOM_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -57,6 +62,17 @@ export class RoomObject extends DurableObject<Env> {
             .catch((e: unknown) => console.error('[room] поиск не отдан ноутбуку:', e)),
         );
       },
+      collected: (playerId, nick, outcome) => {
+        this.ctx.waitUntil(
+          agentOf(this.env)
+            .playedAmong(outcome.posts.map((p) => p.id))
+            .catch((e: unknown) => {
+              console.error('[room] не узнал сыгранные посты:', e);
+              return undefined;
+            })
+            .then((played) => this.core.scrapeDone(playerId, nick, outcome, this.core.agent, played)),
+        );
+      },
       played: (postIds) => {
         this.ctx.waitUntil(
           agentOf(this.env)
@@ -81,6 +97,15 @@ export class RoomObject extends DurableObject<Env> {
     this.createdAt = Date.now();
     this.core.create(code, hostToken, agent);
     this.createdAt = this.core.room!.createdAt;
+    return true;
+  }
+
+  /** Можно ли ведущему залить ещё один файл фото-поста. */
+  async allowMedia(hostToken: string): Promise<boolean> {
+    if (!this.core.room || this.expired() || hostToken !== this.core.room.hostToken) return false;
+    const files = Number(this.getMeta('media') ?? 0);
+    if (files >= MAX_MEDIA_FILES) return false;
+    this.setMeta('media', String(files + 1));
     return true;
   }
 
@@ -123,7 +148,7 @@ export class RoomObject extends DurableObject<Env> {
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (typeof message !== 'string' || message.length > 64 * 1024) return;
+    if (typeof message !== 'string' || message.length > MAX_MESSAGE) return;
     if (this.core.room && this.expired()) {
       this.expire();
       return;

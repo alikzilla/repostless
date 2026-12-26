@@ -1,9 +1,9 @@
-// Картинки и музыка фото-постов: с ноутбука на сайт, чтобы их видели телефоны где угодно.
+// Картинки демо-набора: с компьютера на сайт, чтобы их видели телефоны где угодно.
 
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Post } from '@rg/shared';
-import { mapLimit } from './scraper.js';
+import { mapLimit } from './source.js';
 
 const CONTENT_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',

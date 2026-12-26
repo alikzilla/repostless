@@ -12,6 +12,7 @@ import {
   type ScrapeStatus,
   type View,
 } from '@rg/shared';
+import { cleanOutcome } from '../collected.js';
 import * as E from '../engine.js';
 import { boardView, hostView, playerView } from '../projections.js';
 import { adjustVoteTime, RTT_SAMPLES, rttOf } from '../timing.js';
@@ -41,11 +42,9 @@ export interface Connection {
 export interface ScrapeRequest {
   playerId: string;
   nick: string;
-  fresh: boolean;
-  headful: boolean;
 }
 
-/** Итог поиска от ноутбука ведущего. */
+/** Итог поиска: от расширения ведущего или демо-агента. */
 export interface ScrapeOutcome {
   status: Exclude<ScrapeStatus, 'queued' | 'running'>;
   posts: Post[];
@@ -60,8 +59,10 @@ export interface RoomPorts {
   save(room: E.Room): void;
   /** Разбудить комнату в этот момент (null — будить не нужно). */
   setAlarm(at: number | null): void;
-  /** Отдать поиск ноутбуку ведущего. Ответ придёт через `scrapeStarted` / `scrapeDone`. */
+  /** Отдать поиск демо-агенту, если он есть. Ответ придёт через `scrapeStarted` / `scrapeDone`. */
   scrape(request: ScrapeRequest): void;
+  /** Расширение ведущего нашло посты: сверить с сыгранными и вернуть через `scrapeDone`. */
+  collected(playerId: string, nick: string, outcome: ScrapeOutcome): void;
   /** Запомнить показанные посты для других комнат. */
   played(postIds: string[]): void;
   now(): number;
@@ -243,7 +244,7 @@ export class RoomCore {
         p.profile = null;
         p.confirmed = false;
         p.posts = [];
-        this.scrape(p.id, true, false);
+        this.scrape(p.id);
         return null;
       }
       case 'player:vote': {
@@ -327,7 +328,13 @@ export class RoomCore {
         break;
       case 'retryScrape':
         if (room.phase !== 'lobby') throw new E.GameError('Только в лобби');
-        this.scrape(action.playerId, !!action.fresh, !!action.headful);
+        this.scrape(action.playerId);
+        return;
+      case 'collecting':
+        this.scrapeStarted(String(action.playerId), String(action.nick));
+        return;
+      case 'collected':
+        this.ports.collected(String(action.playerId), String(action.nick), cleanOutcome(action.outcome));
         return;
       case 'start':
         E.startGame(room, now, () => this.ports.random());
@@ -411,19 +418,19 @@ export class RoomCore {
       confirmed,
     };
     room.players.push(player);
-    this.scrape(player.id, false, false);
+    this.scrape(player.id);
     return player;
   }
 
-  private scrape(playerId: string, fresh: boolean, headful: boolean): void {
+  private scrape(playerId: string): void {
     const p = this.room!.players.find((x) => x.id === playerId);
     if (!p) return;
     p.scrape = { status: 'queued', count: 0 };
     this.afterChange();
-    this.ports.scrape({ playerId, nick: p.nick, fresh, headful });
+    this.ports.scrape({ playerId, nick: p.nick });
   }
 
-  /** Ноутбук взялся за поиск. */
+  /** Поиск начался. */
   scrapeStarted(playerId: string, nick: string): void {
     this.updatePlayer(playerId, nick, (p) => (p.scrape = { status: 'running', count: 0 }));
   }
@@ -434,7 +441,7 @@ export class RoomCore {
     this.updatePlayer(playerId, nick, (p) => (p.profile = profile));
   }
 
-  /** Ноутбук закончил поиск. */
+  /** Поиск закончен. */
   scrapeDone(playerId: string, nick: string, outcome: ScrapeOutcome, agent: AgentInfo, played?: PlayedPosts): void {
     this.agent = agent;
     if (this.room) this.room.mock = agent.mock;

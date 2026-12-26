@@ -11,9 +11,9 @@ const PLAYED_RECENT_MS = 24 * 60 * 60 * 1000;
 const PLAYED_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 
 /**
- * Ноутбук ведущего. Репосты ищет Python-скрапер с домашнего IP и с входом в
- * TikTok, поэтому он остаётся на ноутбуке, а сюда подключается по WebSocket.
- * Объект держит это соединение, очередь заданий (она переживает и обрыв, и
+ * Демо-агент (`npm run agent:demo`) и общая память сайта. В настоящей игре посты
+ * приносит расширение в браузере ведущего, агент для неё не нужен.
+ * Объект держит соединение с агентом, очередь заданий (она переживает и обрыв, и
  * засыпание объекта), список комнат, которым надо сказать, что ноутбук
  * появился или пропал, и id сыгранных постов: они не повторяются и в новой комнате.
  */
@@ -65,7 +65,8 @@ export class AgentObject extends DurableObject<Env> {
     this.sql.exec('DELETE FROM played WHERE at < ?', now - PLAYED_KEEP_MS);
   }
 
-  private playedAmong(postIds: string[]): PlayedPosts {
+  /** Какие из этих постов уже играли в других комнатах. */
+  async playedAmong(postIds: string[]): Promise<PlayedPosts> {
     const recentFrom = Date.now() - PLAYED_RECENT_MS;
     const out: PlayedPosts = { recent: [], before: [] };
     for (const id of postIds) {
@@ -128,7 +129,7 @@ export class AgentObject extends DurableObject<Env> {
     if (msg.e === 'result') {
       this.sql.exec('DELETE FROM jobs WHERE id = ?', job.id);
       const { jobId: _id, ...outcome } = msg.d;
-      await room.scrapeDone(job.playerId, job.nick, outcome, this.info(), this.playedAmong(outcome.posts.map((p) => p.id)));
+      await room.scrapeDone(job.playerId, job.nick, outcome, this.info(), await this.playedAmong(outcome.posts.map((p) => p.id)));
     }
   }
 
@@ -165,7 +166,9 @@ export class AgentObject extends DurableObject<Env> {
   }
 
   private info(gone?: WebSocket): AgentInfo {
-    return { online: this.online(gone), mock: this.getMeta('mock') === '1' };
+    // Демо — пока агент на связи: без него комната настоящая.
+    const online = this.online(gone);
+    return { online, mock: online && this.getMeta('mock') === '1' };
   }
 
   private job(id: string): ScrapeJob | null {

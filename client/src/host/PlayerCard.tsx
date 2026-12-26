@@ -9,7 +9,7 @@ import { foundText, ICON, LABEL } from '../board/ScrapeBadge';
 import { Avatar } from '../ui/kit';
 import { FOCUS } from './parts';
 
-export function PlayerCard({ p, act }: { p: PublicPlayer; act: (a: HostAction) => void }) {
+export function PlayerCard({ p, act, retry }: { p: PublicPlayer; act: (a: HostAction) => void; retry: (() => void) | null }) {
   const busy = p.scrape.status === 'queued' || p.scrape.status === 'running';
   const few = p.scrape.status === 'ok' && p.scrape.count < 3;
   const faceDown = !p.confirmed;
@@ -22,16 +22,7 @@ export function PlayerCard({ p, act }: { p: PublicPlayer; act: (a: HostAction) =
     was.current = p.confirmed;
   }, [p.confirmed]);
 
-  const retry =
-    p.scrape.status === 'captcha' ? (
-      <SmallAction onClick={() => act({ type: 'retryScrape', playerId: p.id, fresh: true, headful: true })} strong={!faceDown}>
-        Решить капчу
-      </SmallAction>
-    ) : !busy ? (
-      <SmallAction onClick={() => act({ type: 'retryScrape', playerId: p.id, fresh: p.scrape.status === 'ok', headful: false })}>
-        {p.scrape.status === 'ok' ? 'Обновить' : 'Повторить'}
-      </SmallAction>
-    ) : null;
+  const again = retry && !busy ? <SmallAction onClick={retry}>{p.scrape.status === 'ok' ? 'Обновить' : 'Повторить'}</SmallAction> : null;
 
   return (
     <li className={p.connected ? '' : 'opacity-50'}>
@@ -74,7 +65,7 @@ export function PlayerCard({ p, act }: { p: PublicPlayer; act: (a: HostAction) =
           {faceDown && <div className="text-xs font-semibold text-white/90">Ещё не подтвердил ник</div>}
           {!p.connected && <div className={`text-xs font-semibold ${faceDown ? 'text-white/90' : 'text-ink/55'}`}>Не в сети</div>}
           <ScrapeLine info={p.scrape} />
-          {(few || retry) && (
+          {(few || again) && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {few && (
                 <label className="flex items-center gap-1.5 text-sm">
@@ -87,7 +78,7 @@ export function PlayerCard({ p, act }: { p: PublicPlayer; act: (a: HostAction) =
                   брать {p.scrape.count}
                 </label>
               )}
-              {retry}
+              {again}
             </div>
           )}
         </div>
@@ -96,14 +87,12 @@ export function PlayerCard({ p, act }: { p: PublicPlayer; act: (a: HostAction) =
   );
 }
 
-function SmallAction({ children, onClick, strong }: { children: React.ReactNode; onClick: () => void; strong?: boolean }) {
+function SmallAction({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-md text-sm font-semibold underline decoration-current/30 underline-offset-4 hover:decoration-current ${
-        strong ? 'text-brand' : ''
-      } ${FOCUS}`}
+      className={`rounded-md text-sm font-semibold underline decoration-current/30 underline-offset-4 hover:decoration-current ${FOCUS}`}
     >
       {children}
     </button>

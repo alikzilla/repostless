@@ -3,6 +3,7 @@
 
 import { isRoomCode, ROOM_CODE_ALPHABET } from '@rg/shared';
 import { mockSvg } from '../mockSvg.js';
+import { MEDIA_PATH } from '../collected.js';
 import { agentOf, mediaOf, roomOf, type Env } from './env.js';
 
 export { RoomObject } from './RoomObject.js';
@@ -43,6 +44,25 @@ function agentAllowed(request: Request, env: Env, url: URL): string | null {
   return 'На сайте не задан секрет AGENT_TOKEN (см. docs/DEPLOY.md)';
 }
 
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+const AUDIO_TYPES = ['audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/x-m4a'];
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
+
+/** Комнату может создать кто угодно, поэтому берём только картинки и звук, ограниченного размера и числа. */
+async function hostUpload(request: Request, env: Env, code: string, rel: string): Promise<Response> {
+  if (!isRoomCode(code) || !MEDIA_PATH.test(rel)) return new Response('Not found', { status: 404 });
+  const audio = rel.endsWith('/audio');
+  const type = request.headers.get('content-type')?.split(';')[0]?.trim() ?? '';
+  if (!(audio ? AUDIO_TYPES : IMAGE_TYPES).includes(type)) return new Response('Не тот тип файла', { status: 415 });
+  const max = audio ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
+  if (Number(request.headers.get('content-length') ?? 0) > max) return new Response('Файл слишком большой', { status: 413 });
+  if (!(await roomOf(env, code).allowMedia(request.headers.get('x-host-token') ?? ''))) return new Response('Нет доступа ведущего', { status: 403 });
+  const body = await request.arrayBuffer();
+  if (body.byteLength > max) return new Response('Файл слишком большой', { status: 413 });
+  return mediaOf(env).fetch(`https://media/${encodeURIComponent(rel)}`, { method: 'PUT', headers: { 'content-type': type }, body });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -73,6 +93,10 @@ export default {
       }
       return json({ error: 'Не удалось подобрать свободный код комнаты' }, 503);
     }
+
+    // Картинки и музыка фото-постов от расширения ведущего: /api/rooms/<код>/media/<id>/<номер|audio>.
+    const upload = /^\/api\/rooms\/([A-Z]{4})\/(media)\/(\d+\/\w+)$/.exec(path);
+    if (upload && request.method === 'PUT') return hostUpload(request, env, upload[1]!, `media/${upload[1]}/${upload[3]}`);
 
     // Адрес для QR и состояние ноутбука.
     if (path === '/api/info') {

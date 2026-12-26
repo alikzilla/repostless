@@ -12,13 +12,14 @@ import {
   type SourceMode,
   type WatchMode,
 } from '@rg/shared';
+import { EXTENSION_URL, type Collector } from './collector';
 import { QrCode, usePublicUrl } from '../ui/kit';
 import { FOCUS, Range, RoomCode, Segmented, ShareLink } from './parts';
 import { PlayerCard } from './PlayerCard';
 
 const MAX_PLAYERS = 8;
 
-export function Lobby({ view, act }: { view: HostView; act: (a: HostAction) => void }) {
+export function Lobby({ view, act, collector }: { view: HostView; act: (a: HostAction) => void; collector: Collector }) {
   const base = usePublicUrl();
   const joinUrl = `${base}/join?code=${view.code}`;
   const unconfirmed = view.players.filter((p) => !p.confirmed).length;
@@ -43,16 +44,7 @@ export function Lobby({ view, act }: { view: HostView; act: (a: HostAction) => v
           </div>
         </section>
 
-        {!view.agentOnline && (
-          <div className="rounded-2xl border border-brand/50 bg-brand/10 p-5" role="status">
-            <div className="font-bold">Ноутбук ведущего не на связи, репосты пока не ищутся</div>
-            <p className="mt-1.5 max-w-[68ch] text-sm leading-relaxed text-white/70">
-              Запустите на нём <code className="rounded bg-black/40 px-1.5 py-0.5">npm run agent</code> (для демо{' '}
-              <code className="rounded bg-black/40 px-1.5 py-0.5">npm run agent:demo</code>). Гости уже могут входить: поиск начнётся, как
-              только ноутбук подключится.
-            </p>
-          </div>
-        )}
+        <CollectPanel view={view} collector={collector} />
 
         <section aria-labelledby="players-title">
           <div className="mb-5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -67,7 +59,12 @@ export function Lobby({ view, act }: { view: HostView; act: (a: HostAction) => v
           </div>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-4">
             {view.players.map((p) => (
-              <PlayerCard key={p.id} p={p} act={act} />
+              <PlayerCard
+                key={p.id}
+                p={p}
+                act={act}
+                retry={view.mock ? () => act({ type: 'retryScrape', playerId: p.id }) : collector.ready && !collector.active ? () => collector.collect([p]) : null}
+              />
             ))}
             {view.players.length === 0 && (
               <li className="col-span-full grid min-h-[15.5rem] place-items-center rounded-2xl border-2 border-dashed border-white/15 p-8 text-center">
@@ -97,13 +94,7 @@ export function Lobby({ view, act }: { view: HostView; act: (a: HostAction) => v
           )}
           {view.players.some((p) => p.scrape.status === 'login' || p.scrape.repostsNeedLogin) && (
             <p className="mt-4 max-w-[68ch] text-sm text-white/60">
-              Репосты TikTok нашему браузеру не отдаёт, их собирает Apify (бесплатно, $5 в месяц). Впишите{' '}
-              <code className="text-white/80">APIFY_TOKEN</code> в .env на ноутбуке ведущего, перезапустите агент и нажмите «Повторить» у игрока.
-            </p>
-          )}
-          {view.players.some((p) => p.scrape.status === 'captcha') && (
-            <p className="mt-4 max-w-[68ch] text-sm text-white/60">
-              «Решить капчу» откроет окно браузера на ноутбуке ведущего. Решите пазл, дальше поиск пойдёт сам.
+              TikTok показывает чужие репосты только после входа. Войдите на tiktok.com в этом браузере и нажмите «Повторить» у игрока.
             </p>
           )}
         </section>
@@ -158,5 +149,54 @@ export function Lobby({ view, act }: { view: HostView; act: (a: HostAction) => v
         </p>
       </aside>
     </div>
+  );
+}
+
+/** Сбор репостов: кнопка, ход работы или подсказка, как поставить расширение. */
+function CollectPanel({ view, collector }: { view: HostView; collector: Collector }) {
+  const { ready, active, waiting } = collector;
+  if (view.mock || (!active && !waiting.length)) return null;
+  const nick = view.players.find((p) => p.id === active?.playerId)?.nick;
+  const button = `h-12 shrink-0 rounded-xl px-5 font-bold transition-colors ${FOCUS}`;
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 rounded-2xl border border-brand/50 bg-brand/10 p-5" role="status">
+      {active ? (
+        <>
+          <div>
+            <div className="font-bold">
+              Собираю @{nick}
+              {waiting.length > 0 && `, потом ещё ${waiting.length}`}
+            </div>
+            <p className="mt-1 text-sm text-white/70">{active.text}</p>
+          </div>
+          <button type="button" onClick={collector.cancel} className={`${button} bg-white/10 hover:bg-white/20`}>
+            Остановить
+          </button>
+        </>
+      ) : ready ? (
+        <>
+          <div className="max-w-[56ch]">
+            <div className="font-bold">Ждут сбора репостов: {waiting.map((p) => p.name).join(', ')}</div>
+            <p className="mt-1 text-sm leading-relaxed text-white/70">
+              Откроется вкладка TikTok и закроется сама. Если появится капча, решите её там.
+            </p>
+          </div>
+          <button type="button" onClick={() => collector.collect(waiting)} className={`${button} bg-brand hover:bg-[#ff4468]`}>
+            Собрать репосты
+          </button>
+        </>
+      ) : (
+        <div>
+          <div className="font-bold">Чтобы собрать репосты, нужно расширение для Chrome</div>
+          <p className="mt-1 max-w-[68ch] text-sm leading-relaxed text-white/70">
+            Поставьте{' '}
+            <a href={EXTENSION_URL} target="_blank" rel="noreferrer" className={`rounded underline underline-offset-4 hover:text-white ${FOCUS}`}>
+              «Сборщик репостов TikTok»
+            </a>{' '}
+            на этом компьютере, войдите в TikTok и обновите страницу. Гости уже могут входить.
+          </p>
+        </div>
+      )}
+    </section>
   );
 }

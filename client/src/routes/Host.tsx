@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { HostAction, HostView } from '@rg/shared';
 import { Game } from '../host/Game';
+import { useCollector } from '../host/collector';
 import { Lobby } from '../host/Lobby';
 import { Btn, FOCUS, RoomCode, Standings } from '../host/parts';
 import { call, store, useAttach, useConnected, useView } from '../net/socket';
@@ -57,6 +58,12 @@ export default function Host() {
     },
     [session],
   );
+
+  const send = useCallback(
+    (action: HostAction) => (session ? call('host:action', { ...session, action }) : Promise.reject(new Error('Нет комнаты'))),
+    [session],
+  );
+  const collector = useCollector(view, session, send);
 
   // Клавиатура, как в Свояке: пробел — дальше, R — раскрыть, P — пауза, S — пропустить.
   useEffect(() => {
@@ -118,7 +125,7 @@ export default function Host() {
             {error}
           </div>
         )}
-        {view.phase === 'lobby' && <Lobby view={view} act={act} />}
+        {view.phase === 'lobby' && <Lobby view={view} act={act} collector={collector} />}
         {playing && <Game view={view} act={act} />}
         {view.phase === 'podium' && <Final view={view} act={act} onNewRoom={newRoom} />}
       </main>

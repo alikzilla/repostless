@@ -2,14 +2,14 @@ import { LIKES, plural, POSTS, REPOSTS, type ScrapeInfo } from '@rg/shared';
 import { Spinner } from '../ui/kit';
 
 export const LABEL: Record<ScrapeInfo['status'], string> = {
-  queued: 'в очереди',
+  queued: 'ждёт сбора',
   running: 'ищем репосты и лайки',
   ok: '',
   private: 'закрыт или скрыт',
   not_found: 'нет такого ника',
   empty: 'ничего не нашли',
-  captcha: 'капча на ноутбуке',
-  login: 'репосты не настроены',
+  captcha: 'помешала капча',
+  login: 'нужен вход в TikTok',
   error: 'ошибка',
 };
 

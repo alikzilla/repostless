@@ -55,11 +55,11 @@ export interface PostStats {
   shares: number;
 }
 
-/** Пост в том виде, в каком его отдаёт скрапер (`scraper/scrape.py`). */
+/** Пост в том виде, в каком его присылает расширение ведущего (или демо-набор). */
 export interface Post {
   id: string;
   type: PostType;
-  /** Фото-пост: пути картинок относительно `data/cache`, например `media/<id>/1.jpg`. */
+  /** Фото-пост: пути картинок под `/cache/`, например `media/<код комнаты>/<id>/1`. */
   images: string[];
   audio: string | null;
   authorUniqueId: string;
@@ -82,7 +82,7 @@ export type ScrapeStatus =
   | 'not_found'
   | 'empty'
   | 'captcha'
-  /** В браузере скрапера нет входа в TikTok: гостю чужие репосты не видны. */
+  /** В браузере ведущего нет входа в TikTok: гостю чужие репосты не видны. */
   | 'login'
   | 'error';
 
@@ -96,7 +96,7 @@ export interface ScrapeInfo {
   likesHidden?: boolean;
   /** Вкладка «Репосты» закрыта или не нашлась. */
   repostsHidden?: boolean;
-  /** Репосты не видны, потому что на ноутбуке ведущего нет входа в TikTok. */
+  /** Репосты не видны, потому что в браузере ведущего нет входа в TikTok. */
   repostsNeedLogin?: boolean;
   error?: string;
 }
@@ -180,9 +180,9 @@ export interface HostView extends Omit<BoardView, 'role'> {
   role: 'host';
   canStart: boolean;
   startHint: string | null;
-  /** Ноутбук ведущего запущен в демо-режиме: посты из демо-набора, можно добавить ботов. */
+  /** Идёт демо: посты из демо-набора, можно добавить ботов. */
   mock: boolean;
-  /** Ноутбук ведущего на связи: без него репосты не ищутся. */
+  /** Демо-агент на связи (`npm run agent:demo`). */
   agentOnline: boolean;
 }
 
@@ -239,7 +239,12 @@ export type HostAction =
   | { type: 'settings'; settings: Partial<Settings> }
   | { type: 'includeFew'; playerId: string; include: boolean }
   | { type: 'kick'; playerId: string }
-  | { type: 'retryScrape'; playerId: string; fresh: boolean; headful: boolean }
+  /** Демо-режим: раздать игроку посты заново. */
+  | { type: 'retryScrape'; playerId: string }
+  /** Расширение ведущего открыло профиль игрока. */
+  | { type: 'collecting'; playerId: string; nick: string }
+  /** Расширение закончило: посты и итог по вкладкам. */
+  | { type: 'collected'; playerId: string; nick: string; outcome: CollectedOutcome }
   | { type: 'start' }
   | { type: 'next' }
   | { type: 'revealNow' }
@@ -251,10 +256,19 @@ export type HostAction =
   /** Только в режиме заглушки: тестовые игроки, которые голосуют сами. */
   | { type: 'addBots' };
 
-/** Состояние ноутбука ведущего, на котором ищутся репосты. */
+/** Что собрало расширение ведущего по одному нику. */
+export interface CollectedOutcome {
+  status: Exclude<ScrapeStatus, 'queued' | 'running'>;
+  posts: Post[];
+  error?: string;
+  sources?: { reposts?: ScrapeStatus; likes?: ScrapeStatus };
+  profile?: ScrapeProfile;
+}
+
+/** Состояние демо-агента. */
 export interface AgentInfo {
   online: boolean;
-  /** Ноутбук запущен в демо-режиме: посты из демо-набора, можно добавить ботов. */
+  /** Демо-режим: посты из демо-набора, можно добавить ботов. */
   mock: boolean;
 }
 
@@ -291,7 +305,7 @@ export interface ServerToClient {
   kicked: () => void;
 }
 
-/** Ник в любом виде (`@Nick`, ссылка на профиль) → `nick`. Та же логика, что в скрапере. */
+/** Ник в любом виде (`@Nick`, ссылка на профиль) → `nick`.  */
 export function normalizeNick(raw: string): string {
   let text = raw.trim();
   const m = /tiktok\.com\/@([^/?#\s]+)/i.exec(text);
@@ -337,16 +351,14 @@ export function parseWireRequest(raw: string): WireRequest | null {
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const isRoomCode = (code: string): boolean => /^[A-HJ-NP-Z]{4}$/.test(code);
 
-// ─── Ноутбук ведущего (агент скрапера) ⇄ облако ───────────────────
+// ─── Демо-агент ⇄ облако ──────────────────────────────────────────
 
-/** Задание агенту: найти репосты и лайки игрока. */
+/** Задание агенту: раздать игроку посты. */
 export interface ScrapeJob {
   id: string;
   code: string;
   playerId: string;
   nick: string;
-  fresh: boolean;
-  headful: boolean;
 }
 
 /** Профиль игрока в TikTok для карточки «Это вы?». */
