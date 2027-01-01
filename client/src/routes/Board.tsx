@@ -6,7 +6,7 @@ import { isRoomCode, KIND_QUESTION, ownersPhrase, plural, POSTS, type BoardView,
 import { Controls } from '../board/Controls';
 import { Feed, FeedSlide } from '../board/Feed';
 import { Podium } from '../board/Podium';
-import { ScrapeBadge } from '../board/ScrapeBadge';
+import { CollectProgress, progressRows, ScrapeBadge } from '../board/ScrapeBadge';
 import { HOST_KEY, useGameKeys, type HostSession } from '../host/keys';
 import { call, socket, store, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
 import { Avatar, ConnectionBanner, KindIcon, Logo, QrCode } from '../ui/kit';
@@ -132,7 +132,7 @@ function Lobby({ view }: { view: BoardView }) {
                   <div className="truncate text-xl font-bold">
                     {p.name} <span className="text-sm font-normal text-dim">@{p.nick}</span>
                   </div>
-                  <ScrapeBadge info={p.scrape} />
+                  {progressRows(p.scrape).length ? <CollectProgress info={p.scrape} className="max-w-72" /> : <ScrapeBadge info={p.scrape} />}
                 </div>
               </div>
             ))}

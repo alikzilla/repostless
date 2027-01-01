@@ -34,6 +34,45 @@ export function foundText(info: ScrapeInfo): string {
   return parts.join(' · ') || plural(info.count, POSTS);
 }
 
+/** «12 из 20»: пока идёт сбор. Вкладку, которую не просили, не показываем. */
+export function progressRows(info: ScrapeInfo): { label: string; have: number; want: number }[] {
+  if (info.status !== 'running' || !info.want) return [];
+  return [
+    { label: 'Репосты', have: info.reposts ?? 0, want: info.want.reposts },
+    { label: 'Лайки', have: info.likes ?? 0, want: info.want.likes },
+  ].filter((r) => r.want > 0);
+}
+
+/** Сколько уже собрано: строка и полоска на каждый вид. Цвет текста — от места, где стоит. */
+export function CollectProgress({ info, className = '' }: { info: ScrapeInfo; className?: string }) {
+  const rows = progressRows(info);
+  if (!rows.length) return null;
+  return (
+    <div className={`space-y-2 text-left text-sm font-semibold ${className}`}>
+      {rows.map((r) => (
+        <div key={r.label}>
+          <div className="flex items-baseline justify-between gap-3 tabular-nums">
+            <span>{r.label}</span>
+            <span>
+              {r.have} из {r.want}
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label={r.label}
+            aria-valuemin={0}
+            aria-valuemax={r.want}
+            aria-valuenow={r.have}
+            className="mt-1 h-1.5 overflow-hidden rounded-full bg-current/20"
+          >
+            <div className="h-full rounded-full bg-brand transition-[width] duration-500" style={{ width: `${(r.have / r.want) * 100}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Статус поиска: ⏳ ищем / ✅ 6 репостов · 4 лайка / 🔒 закрыт / ∅ пусто / ⚠️ ошибка / 🧩 капча. */
 export function ScrapeBadge({ info, compact = false }: { info: ScrapeInfo; compact?: boolean }) {
   const busy = info.status === 'queued' || info.status === 'running';

@@ -1,6 +1,7 @@
 // Лобби ведущего: слева код комнаты и колода игроков, справа настройки и «Начать».
 
 import {
+  COLLECT_RANGE,
   PER_PLAYER_RANGE,
   plural,
   POSTS,
@@ -16,6 +17,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { store } from '../net/socket';
 import { EXTENSION_URL, type Collector } from './collector';
+import { CollectProgress } from '../board/ScrapeBadge';
 import { isChromium } from './device';
 import { InstallSteps } from './InstallSteps';
 import { QrCode } from '../ui/kit';
@@ -27,6 +29,7 @@ const MAX_PLAYERS = 8;
 export function Lobby({ view, act, collector }: { view: HostView; act: (a: HostAction) => void; collector: Collector }) {
   const base = window.location.origin;
   const joinUrl = `${base}/join?code=${view.code}`;
+  const { collect } = view.settings;
   const unconfirmed = view.players.filter((p) => !p.confirmed).length;
 
   return (
@@ -120,6 +123,26 @@ export function Lobby({ view, act, collector }: { view: HostView; act: (a: HostA
             step={5}
             onChange={(v) => act({ type: 'settings', settings: { timerSec: v } })}
           />
+          <fieldset className="space-y-4 border-t border-white/10 pt-5">
+            <legend className="sr-only">Сколько собирать с профиля</legend>
+            <Range
+              label="Собирать репостов с игрока"
+              value={collect.reposts}
+              range={COLLECT_RANGE.reposts}
+              step={5}
+              onChange={(reposts) => act({ type: 'settings', settings: { collect: { ...collect, reposts } } })}
+            />
+            <Range
+              label="Собирать лайков с игрока"
+              value={collect.likes}
+              range={COLLECT_RANGE.likes}
+              step={5}
+              onChange={(likes) => act({ type: 'settings', settings: { collect: { ...collect, likes } } })}
+            />
+            <p className="text-xs leading-relaxed text-white/50">
+              Сбор остановится на этом числе. Чем оно меньше, тем быстрее, а большое нужно, чтобы сыграть несколько партий без повторов.
+            </p>
+          </fieldset>
         </div>
 
         <button
@@ -155,18 +178,19 @@ function CollectPanel({ view, collector }: { view: HostView; collector: Collecto
     collector.collect(players);
   };
   const names = (players: typeof waiting) => players.map((p) => p.name).join(', ');
-  const nick = view.players.find((p) => p.id === active?.playerId)?.nick;
+  const current = view.players.find((p) => p.id === active?.playerId);
   const button = `h-12 shrink-0 rounded-xl px-5 font-bold transition-colors ${FOCUS}`;
   return (
     <section className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 rounded-2xl border border-brand/50 bg-brand/10 p-5" role="status">
       {active ? (
         <>
-          <div>
+          <div className="min-w-60 flex-1">
             <div className="font-bold">
-              Собираю @{nick}
+              Собираю @{current?.nick}
               {waiting.length > 0 && `, потом ещё ${waiting.length}`}
             </div>
             <p className="mt-1 text-sm text-white/70">{active.text}</p>
+            {current && <CollectProgress info={current.scrape} className="mt-3 max-w-md" />}
           </div>
           <button type="button" onClick={collector.cancel} className={`${button} bg-white/10 hover:bg-white/20`}>
             Остановить
@@ -182,6 +206,15 @@ function CollectPanel({ view, collector }: { view: HostView; collector: Collecto
               {confirmed.length > 0 && checking.length > 0 && `Ещё проверяют ник: ${names(checking)}. `}
               Откроется вкладка TikTok и закроется сама. Если появится капча, решите её там.
             </p>
+            {collector.outdated && (
+              <p className="mt-2 text-sm leading-relaxed text-white/70">
+                <b className="text-white">Обновите расширение:</b> старое каждый раз листает до 40 репостов и 40 лайков и не показывает, сколько уже нашло.{' '}
+                <a href={`${EXTENSION_URL}/archive/refs/heads/main.zip`} className={`rounded underline underline-offset-4 hover:text-white ${FOCUS}`}>
+                  Скачайте архив
+                </a>
+                , замените им старую папку, нажмите ⟳ в chrome://extensions и обновите эту страницу.
+              </p>
+            )}
             {!agreed && (
               <p className="mt-2 text-sm leading-relaxed text-white/70">
                 <b className="text-white">Автоматический сбор нарушает условия TikTok:</b> аккаунт, под которым вы вошли, могут ограничить. Лучше взять запасной.{' '}

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostAction, PublicPlayer } from '@repostless/shared';
 import { LIKES, plural, REPOSTS, type ScrapeInfo } from '@repostless/shared';
-import { foundText, ICON, LABEL } from '../board/ScrapeBadge';
+import { CollectProgress, foundText, ICON, LABEL, progressRows } from '../board/ScrapeBadge';
 import { Avatar } from '../ui/kit';
 import { FOCUS } from './parts';
 
@@ -64,7 +64,7 @@ export function PlayerCard({ p, act, retry }: { p: PublicPlayer; act: (a: HostAc
         <div className="mt-auto space-y-2 pt-4">
           {faceDown && <div className="text-xs font-semibold text-white/90">Ещё не подтвердил ник</div>}
           {!p.connected && <div className={`text-xs font-semibold ${faceDown ? 'text-white/90' : 'text-ink/55'}`}>Не в сети</div>}
-          <ScrapeLine info={p.scrape} />
+          {progressRows(p.scrape).length ? <CollectProgress info={p.scrape} /> : <ScrapeLine info={p.scrape} />}
           {(few || again) && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {few && (
