@@ -342,6 +342,17 @@ describe('где смотрят посты', () => {
     expect(playerView(r, 'a')!.round!.post!.id).toBe(E.currentItem(r)!.post.id);
   });
 
+  it('сколько собирать: в пределах, числом, у старой комнаты по умолчанию', () => {
+    const r = room([]);
+    E.updateSettings(r, { collect: { reposts: 1, likes: 500 } });
+    expect(r.settings.collect).toEqual({ reposts: 5, likes: 40 });
+    E.updateSettings(r, { collect: { reposts: 15, likes: 0 } });
+    expect(() => E.updateSettings(r, { collect: { reposts: 10 } as never })).toThrow();
+    expect(r.settings.collect).toEqual({ reposts: 15, likes: 0 });
+    delete (r.settings as Partial<typeof r.settings>).collect;
+    expect(E.upgradeRoom(r).settings.collect).toEqual({ reposts: 20, likes: 20 });
+  });
+
   it('режим меняется только в лобби', () => {
     const r = room([player('a', ['a1', 'a2', 'a3']), player('b', ['b1', 'b2', 'b3'])]);
     E.updateSettings(r, { watch: 'phones' });

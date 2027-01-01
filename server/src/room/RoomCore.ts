@@ -318,6 +318,9 @@ export class RoomCore {
       case 'collecting':
         this.scrapeStarted(String(action.playerId), String(action.nick));
         return;
+      case 'progress':
+        this.scrapeProgress(String(action.playerId), String(action.nick), action.reposts, action.likes);
+        return;
       case 'collected':
         this.ports.collected(String(action.playerId), String(action.nick), cleanOutcome(action.outcome));
         return;
@@ -389,7 +392,23 @@ export class RoomCore {
 
   /** Поиск начался. */
   scrapeStarted(playerId: string, nick: string): void {
-    this.updatePlayer(playerId, nick, (p) => (p.scrape = { status: 'running', count: 0 }));
+    this.updatePlayer(playerId, nick, (p) => {
+      p.scrape = { status: 'running', count: 0, reposts: 0, likes: 0, want: { ...this.room!.settings.collect } };
+    });
+  }
+
+  /** Сколько уже нашлось: видно на пульте, доске и телефоне игрока. */
+  scrapeProgress(playerId: string, nick: string, reposts: unknown, likes: unknown): void {
+    const now = this.room?.players.find((x) => x.id === playerId)?.scrape;
+    if (now?.status !== 'running' || !now.want) return;
+    const { want } = now;
+    const upTo = (value: unknown, max: number) => (typeof value === 'number' && value > 0 ? Math.min(max, Math.trunc(value)) : 0);
+    const found = { reposts: upTo(reposts, want.reposts), likes: upTo(likes, want.likes) };
+    // Ничего нового: не сохраняем и не рассылаем.
+    if (found.reposts === now.reposts && found.likes === now.likes) return;
+    this.updatePlayer(playerId, nick, (p) => {
+      p.scrape = { ...now, ...found, count: found.reposts + found.likes };
+    });
   }
 
   /** Поиск закончен. */

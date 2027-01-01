@@ -98,7 +98,15 @@ export interface ScrapeInfo {
   repostsHidden?: boolean;
   /** Репосты не видны, потому что в браузере ведущего нет входа в TikTok. */
   repostsNeedLogin?: boolean;
+  /** Пока идёт сбор: сколько постов каждого вида ищем. Найденное в это время лежит в `reposts` и `likes`. */
+  want?: CollectLimits;
   error?: string;
+}
+
+/** Сколько репостов и лайков собирать с профиля. 0 лайков — вкладку не открываем. */
+export interface CollectLimits {
+  reposts: number;
+  likes: number;
 }
 
 export interface Settings {
@@ -110,11 +118,15 @@ export interface Settings {
   source: SourceMode;
   /** Где смотрят посты: на общем экране или каждый на своём телефоне. */
   watch: WatchMode;
+  /** На каком числе остановить сбор у каждого игрока. */
+  collect: CollectLimits;
 }
 
-export const DEFAULT_SETTINGS: Settings = { perPlayer: 6, timerSec: 20, source: 'both', watch: 'board' };
+export const DEFAULT_SETTINGS: Settings = { perPlayer: 6, timerSec: 20, source: 'both', watch: 'board', collect: { reposts: 20, likes: 20 } };
 export const PER_PLAYER_RANGE = [3, 8] as const;
 export const TIMER_RANGE = [10, 60] as const;
+/** Больше 40 с вкладки расширение не присылает. */
+export const COLLECT_RANGE = { reposts: [5, 40], likes: [0, 40] } as const;
 
 export type Phase = 'lobby' | 'round' | 'reveal' | 'podium';
 
@@ -238,6 +250,8 @@ export type HostAction =
   | { type: 'kick'; playerId: string }
   /** Расширение ведущего открыло профиль игрока. */
   | { type: 'collecting'; playerId: string; nick: string }
+  /** Сколько уже нашлось, пока сбор идёт. */
+  | { type: 'progress'; playerId: string; nick: string; reposts: number; likes: number }
   /** Расширение закончило: посты и итог по вкладкам. */
   | { type: 'collected'; playerId: string; nick: string; outcome: CollectedOutcome }
   | { type: 'start' }

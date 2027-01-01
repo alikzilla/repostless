@@ -2,23 +2,28 @@
 // получает посты, заливает картинки фото-постов на сайт и отдаёт итог комнате.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CollectedOutcome, HostAction, HostView, Post, PublicPlayer } from '@repostless/shared';
+import type { CollectedOutcome, CollectLimits, HostAction, HostView, Post, PublicPlayer } from '@repostless/shared';
+import { DEFAULT_SETTINGS } from '@repostless/shared';
 import { store } from '../net/socket';
 import { forgetOld, recall, remember } from './found';
 
 export const EXTENSION_URL = 'https://github.com/alikzilla/repostless-extension';
 /** Расширение подаёт голос каждые пару секунд; в фоне Chrome притормаживает его до раза в минуту. */
 const SILENCE_MS = 90_000;
+/** С этой версии расширение умеет останавливаться на заданном числе и говорит, сколько собрало. */
+const LIMITS_PROTOCOL = 2;
+/** Чаще раза в секунду комнату ходом сбора не дёргаем. */
+const PROGRESS_MS = 1000;
 
 interface Media {
   images: string[];
   audio: string | null;
 }
 type FromExtension =
-  | { e: 'ready' }
+  | { e: 'ready'; protocol?: number }
   | { e: 'gone' }
   | { e: 'opened'; nick: string; tabId: number }
-  | { e: 'progress'; nick: string; text: string }
+  | { e: 'progress'; nick: string; text: string; reposts?: number; likes?: number }
   | { e: 'post'; nick: string; post: Post; media: Media }
   | { e: 'done'; nick: string; result: Omit<CollectedOutcome, 'posts'> };
 
@@ -27,7 +32,7 @@ export interface Session {
   hostToken: string;
 }
 
-const ask = (message: { e: 'ping' } | { e: 'open'; nick: string } | { e: 'close'; tabId: number }) =>
+const ask = (message: { e: 'ping' } | { e: 'open'; nick: string; limits: CollectLimits } | { e: 'close'; tabId: number }) =>
   window.postMessage({ to: 'repost-collector', ...message }, window.location.origin);
 
 function listen(fn: (m: FromExtension) => void): () => void {
@@ -74,11 +79,19 @@ async function withLiveMedia(outcome: CollectedOutcome): Promise<CollectedOutcom
 }
 
 /** Один ник: от открытия вкладки до готового итога. */
-function collectNick(session: Session, nick: string, signal: AbortSignal, onText: (text: string) => void): Promise<CollectedOutcome> {
+function collectNick(
+  session: Session,
+  nick: string,
+  limits: CollectLimits,
+  signal: AbortSignal,
+  onProgress: (found: CollectLimits, text: string) => void,
+): Promise<CollectedOutcome> {
   return new Promise((resolve) => {
     let tabId: number | null = null;
     let timer = 0;
     const posts: Promise<Post | null>[] = [];
+    /** Сколько постов уже пришло. Старое расширение само чисел не называет и присылает лишнее. */
+    const got: CollectLimits = { reposts: 0, likes: 0 };
     const finish = async (result: Omit<CollectedOutcome, 'posts'>) => {
       stop();
       window.clearTimeout(timer);
@@ -99,19 +112,26 @@ function collectNick(session: Session, nick: string, signal: AbortSignal, onText
       if (m.e === 'ready' || m.nick !== nick) return;
       alive();
       if (m.e === 'opened') tabId = m.tabId;
-      else if (m.e === 'progress') onText(m.text);
-      else if (m.e === 'post') posts.push(withMedia(session, m.post, m.media));
+      else if (m.e === 'progress') onProgress({ reposts: m.reposts ?? got.reposts, likes: m.likes ?? got.likes }, m.text);
+      else if (m.e === 'post') {
+        const kind = m.post.kind === 'like' ? 'likes' : 'reposts';
+        if (got[kind] >= limits[kind]) return;
+        got[kind] += 1;
+        posts.push(withMedia(session, m.post, m.media));
+      }
       else void finish(m.result);
     });
     signal.addEventListener('abort', cancel);
     alive();
-    ask({ e: 'open', nick });
+    ask({ e: 'open', nick, limits });
   });
 }
 
 export interface Collector {
   /** Расширение стоит в этом браузере. */
   ready: boolean;
+  /** Расширение старое: собирает по 40 и не говорит, сколько нашло. */
+  outdated: boolean;
   /** Подождали ответа и не дождались: расширения нет. */
   missing: boolean;
   /** Кого собираем сейчас. */
@@ -124,16 +144,22 @@ export interface Collector {
 
 export function useCollector(view: HostView | null, session: Session | null, send: (action: HostAction) => Promise<unknown>): Collector {
   const [ready, setReady] = useState(false);
+  const [outdated, setOutdated] = useState(false);
   const [waited, setWaited] = useState(false);
   const [active, setActive] = useState<Collector['active']>(null);
   const abort = useRef<AbortController | null>(null);
   /** Для кого уже заглянули в память: второй раз не ищем и не шлём. */
   const given = useRef(new Set<string>());
+  /** Настройку могут менять и во время сбора: следующий игрок пойдёт уже с новой. */
+  const limits = useRef<CollectLimits>(DEFAULT_SETTINGS.collect);
+  if (view) limits.current = view.settings.collect;
 
   useEffect(() => {
     const stop = listen((m) => {
-      if (m.e === 'ready') setReady(true);
-      else if (m.e === 'gone') setReady(false);
+      if (m.e === 'ready') {
+        setReady(true);
+        setOutdated((m.protocol ?? 1) < LIMITS_PROTOCOL);
+      } else if (m.e === 'gone') setReady(false);
     });
     ask({ e: 'ping' });
     // Расширение могли поставить, пока страница открыта: после обновления страницы оно отзовётся сразу.
@@ -160,7 +186,7 @@ export function useCollector(view: HostView | null, session: Session | null, sen
       const key = `${p.id}:${p.nick}`;
       if (given.current.has(key)) continue;
       given.current.add(key);
-      const outcome = recall(store, p.nick);
+      const outcome = recall(store, p.nick, limits.current);
       if (!outcome) continue;
       withLiveMedia(outcome)
         .then((live) => (live.posts.length ? send({ type: 'collected', playerId: p.id, nick: p.nick, outcome: live }) : null))
@@ -176,10 +202,21 @@ export function useCollector(view: HostView | null, session: Session | null, sen
       try {
         for (const p of players) {
           if (control.signal.aborted) break;
+          const want = limits.current;
           setActive({ playerId: p.id, text: 'Открываю TikTok…' });
           await send({ type: 'collecting', playerId: p.id, nick: p.nick }).catch(() => {});
-          const got = await collectNick(session, p.nick, control.signal, (text) => setActive({ playerId: p.id, text }));
-          remember(store, p.nick, got);
+          let sentAt = 0;
+          let last = '';
+          const got = await collectNick(session, p.nick, want, control.signal, (found, text) => {
+            setActive({ playerId: p.id, text });
+            const key = `${found.reposts}:${found.likes}`;
+            const full = found.reposts >= want.reposts && found.likes >= want.likes;
+            if (key === last || (!full && Date.now() - sentAt < PROGRESS_MS)) return;
+            last = key;
+            sentAt = Date.now();
+            void send({ type: 'progress', playerId: p.id, nick: p.nick, ...found }).catch(() => {});
+          });
+          remember(store, p.nick, got, want);
           // Сорвавшееся «Обновить» не отнимает то, что уже было собрано.
           const outcome = got.status === 'error' ? (recall(store, p.nick) ?? got) : got;
           await send({ type: 'collected', playerId: p.id, nick: p.nick, outcome }).catch((e) => console.warn('[collector]', e));
@@ -192,5 +229,5 @@ export function useCollector(view: HostView | null, session: Session | null, sen
     [session, send],
   );
 
-  return { ready, missing: waited && !ready, active, waiting, collect: (players) => void collect(players), cancel: () => abort.current?.abort() };
+  return { ready, outdated: ready && outdated, missing: waited && !ready, active, waiting, collect: (players) => void collect(players), cancel: () => abort.current?.abort() };
 }

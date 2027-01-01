@@ -1,6 +1,7 @@
 // Игровой движок: чистые функции над состоянием комнаты. Время и случайность приходят снаружи.
 
 import {
+  COLLECT_RANGE,
   DEFAULT_SETTINGS,
   PER_PLAYER_RANGE,
   TIMER_RANGE,
@@ -113,6 +114,7 @@ export function upgradeRoom(room: Room): Room {
   room.playedBefore ??= [];
   room.settings.source ??= 'both';
   room.settings.watch ??= DEFAULT_SETTINGS.watch;
+  room.settings.collect ??= { ...DEFAULT_SETTINGS.collect };
   // Игроки, вошедшие до карточки «Это вы?», считаются подтверждёнными.
   for (const p of room.players ?? []) {
     p.profile ??= null;
@@ -148,6 +150,11 @@ export function updateSettings(room: Room, patch: Partial<Settings>): void {
   if (patch.watch !== undefined) {
     if (patch.watch !== 'board' && patch.watch !== 'phones') throw new GameError('Неизвестный режим показа');
     room.settings.watch = patch.watch;
+  }
+  if (patch.collect !== undefined) {
+    const { reposts, likes } = patch.collect ?? {};
+    if (!Number.isFinite(reposts) || !Number.isFinite(likes)) throw new GameError('Сколько собирать, нужно указать числом');
+    room.settings.collect = { reposts: clamp(reposts, COLLECT_RANGE.reposts), likes: clamp(likes, COLLECT_RANGE.likes) };
   }
 }
 

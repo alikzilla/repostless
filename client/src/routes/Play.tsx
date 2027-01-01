@@ -6,7 +6,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { KIND_QUESTION, KIND_YOURS, ownersPhrase, type PlayerView } from '@repostless/shared';
 import { FeedSlide } from '../board/Feed';
 import { useVoteReaction } from '../net/reaction';
-import { ScrapeBadge } from '../board/ScrapeBadge';
+import { CollectProgress, ScrapeBadge } from '../board/ScrapeBadge';
 import { call, socket, store, useAttach, useConnected, useServerNow, useView, useWakeLock } from '../net/socket';
 import { Avatar, ConnectionBanner, KindIcon, Logo } from '../ui/kit';
 import { sfx, unlockAudio } from '../ui/sounds';
@@ -97,7 +97,7 @@ function Lobby({ view, session }: { view: PlayerView; session: PlayerSession }) 
       : s.status === 'queued'
         ? 'Ждём, когда ведущий соберёт репосты.'
         : s.status === 'running'
-        ? 'Ищем ваши репосты и лайки, это около минуты.'
+        ? 'Ищем ваши репосты и лайки, обычно меньше минуты.'
         : s.status === 'captcha'
           ? 'TikTok показал капчу. Ведущий решит её и повторит сбор.'
           : s.status === 'login'
@@ -113,6 +113,7 @@ function Lobby({ view, session }: { view: PlayerView; session: PlayerSession }) 
         <div className="text-dim">@{view.me.nick}</div>
       </div>
       <ScrapeBadge info={s} />
+      <CollectProgress info={s} className="mx-auto max-w-64" />
       <p className="text-dim">{note}</p>
       <p className="text-sm text-dim">В комнате: {[view.me.name, ...view.others.map((o) => o.name)].join(', ')}</p>
     </div>

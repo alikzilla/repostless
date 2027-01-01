@@ -397,6 +397,39 @@ describe('посты от расширения ведущего', () => {
     expect(host.view<HostView>().players[0]!.scrape).toMatchObject({ status: 'ok', reposts: 1 });
   });
 
+  it('ход сбора виден всем, не больше заданного и только пока сбор идёт', () => {
+    const w = world();
+    const host = w.connect();
+    host.ask('host:attach', { code: 'ABCD', hostToken: 'host' });
+    const phone = w.connect();
+    const { playerId } = phone.ask('player:join', { code: 'ABCD', name: 'Аня', nick: 'anya' }).data as { playerId: string };
+    const act = (action: unknown) => host.ask('host:action', { code: 'ABCD', hostToken: 'host', action }).ok;
+    expect(act({ type: 'settings', settings: { collect: { reposts: 15, likes: 0 } } })).toBe(true);
+    const report = (reposts: unknown, likes: unknown, nick = 'anya') => act({ type: 'progress', playerId, nick, reposts, likes });
+
+    report(3, 0);
+    expect(phone.view<PlayerView>().me.scrape).toEqual({ status: 'queued', count: 0 });
+    act({ type: 'collecting', playerId, nick: 'anya' });
+    // Настройку сменили посреди сбора: у этого игрока цель прежняя.
+    act({ type: 'settings', settings: { collect: { reposts: 30, likes: 10 } } });
+    report(7, 4);
+    const at7 = { status: 'running', count: 7, reposts: 7, likes: 0, want: { reposts: 15, likes: 0 } };
+    expect(phone.view<PlayerView>().me.scrape).toEqual(at7);
+    expect(host.view<HostView>().players[0]!.scrape).toEqual(at7);
+    const sent = phone.conn.inbox.length;
+    report(7, 0);
+    report(9, 0, 'другой');
+    expect(phone.conn.inbox.length).toBe(sent);
+    report('x', -1);
+    expect(phone.view<PlayerView>().me.scrape.count).toBe(0);
+    report(99, 0);
+    expect(phone.view<PlayerView>().me.scrape.reposts).toBe(15);
+
+    w.core.scrapeDone(playerId, 'anya', { status: 'ok', posts: w.posts('a') });
+    report(5, 0);
+    expect(phone.view<PlayerView>().me.scrape).toEqual({ status: 'ok', count: 3, reposts: 3, likes: 0 });
+  });
+
   it('чужие ссылки, пути и лишние поля отсекаются', () => {
     const out = cleanOutcome({
       status: 'ok',

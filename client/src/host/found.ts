@@ -1,6 +1,6 @@
 // Память браузера ведущего: найденные репосты живут две недели, чтобы не ходить в TikTok зря.
 
-import type { CollectedOutcome } from '@repostless/shared';
+import type { CollectedOutcome, CollectLimits } from '@repostless/shared';
 
 const KEY = 'rg:found';
 /** Картинки фото-постов лежат на сайте 15 дней, поэтому дольше двух недель не держим. */
@@ -12,17 +12,22 @@ export interface Store {
   get<T>(key: string): T | null;
   set(key: string, value: unknown): void;
 }
-type Found = Record<string, { at: number; outcome: CollectedOutcome }>;
+type Found = Record<string, { at: number; outcome: CollectedOutcome; limits?: CollectLimits }>;
+/** Раньше всегда собирали по 40 с вкладки. */
+const OLD_LIMITS: CollectLimits = { reposts: 40, likes: 40 };
 
-export function recall(store: Store, nick: string, now = Date.now()): CollectedOutcome | null {
+/** `want` — сколько нужно сейчас: если прошлый сбор остановили раньше, его не хватит. */
+export function recall(store: Store, nick: string, want?: CollectLimits, now = Date.now()): CollectedOutcome | null {
   const hit = store.get<Found>(KEY)?.[nick];
-  return hit && now - hit.at < FOUND_TTL_MS ? hit.outcome : null;
+  if (!hit || now - hit.at >= FOUND_TTL_MS) return null;
+  const had = hit.limits ?? OLD_LIMITS;
+  return want && (had.reposts < want.reposts || had.likes < want.likes) ? null : hit.outcome;
 }
 
 /** Запоминаем только удачный сбор: закрытый профиль человек может открыть в любой момент. */
-export function remember(store: Store, nick: string, outcome: CollectedOutcome, now = Date.now()): void {
+export function remember(store: Store, nick: string, outcome: CollectedOutcome, limits: CollectLimits, now = Date.now()): void {
   if (outcome.status !== 'ok' || !outcome.posts.some((p) => p.kind !== 'like')) return;
-  save(store, { ...store.get<Found>(KEY), [nick]: { at: now, outcome } }, now);
+  save(store, { ...store.get<Found>(KEY), [nick]: { at: now, outcome, limits } }, now);
 }
 
 export function forgetOld(store: Store, now = Date.now()): void {
